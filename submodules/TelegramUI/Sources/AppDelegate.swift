@@ -2129,7 +2129,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     //UIApplication.shared.applicationIconBadgeNumber = 1
                 }
             }
-            UIApplication.shared.applicationIconBadgeNumber = Int(count)
+            // NepGram: with the badges toggle off, the icon never shows a count.
+            UIApplication.shared.applicationIconBadgeNumber = NepGramToggle.read(.badges) ? Int(count) : 0
         }))
     }
 

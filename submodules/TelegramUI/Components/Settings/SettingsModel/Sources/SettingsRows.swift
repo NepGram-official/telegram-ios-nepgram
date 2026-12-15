@@ -132,6 +132,8 @@ public enum SettingsRow: Equatable {
     case askQuestion
     case faq
     case features
+    /// NepGram's own settings (ghost mode, anti-delete, and the rest).
+    case nepgram
 }
 
 /// What the Settings list's rows depend on, as plain values (from `PeerInfoScreenData` and its `globalSettings`, the
@@ -194,7 +196,7 @@ public func settingsSections(_ f: SettingsFacts) -> [(section: SettingsSection, 
     if !f.otherAccounts.isEmpty {
         rows[.accounts] = f.otherAccounts.map(SettingsRow.account) + [.addAccount]
     }
-    rows[.myProfile] = [.myProfile]
+    rows[.myProfile] = [.myProfile, .nepgram]
     if f.walletAvailable {
         rows[.wallet] = [.wallet(showsBalance: (f.walletBalanceNano ?? 0) > settingsWalletBalanceThreshold)]
     }

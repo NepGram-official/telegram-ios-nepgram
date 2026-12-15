@@ -502,7 +502,10 @@ func applyChannelDifference(accountPeerId: PeerId, postbox: Postbox, network: Ne
             switch update {
             case let .updateDeleteChannelMessages(updateDeleteChannelMessagesData):
                 let peerId = peer.id
-                updatedState.deleteMessages(updateDeleteChannelMessagesData.messages.map({ MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: $0) }))
+                // NepGram: anti-delete keeps the messages (the polling path's own deletion).
+                if !NepGramFeatures.antiDelete {
+                    updatedState.deleteMessages(updateDeleteChannelMessagesData.messages.map({ MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: $0) }))
+                }
             case let .updateEditChannelMessage(updateEditChannelMessageData):
                 let apiMessage = updateEditChannelMessageData.message
                 var peerIsForum = peer.isForum

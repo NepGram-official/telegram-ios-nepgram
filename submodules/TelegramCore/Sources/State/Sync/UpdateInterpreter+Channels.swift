@@ -61,7 +61,11 @@ extension UpdateInterpreter {
             if previousState.pts >= pts {
                 Logger.shared.log("State", "channel \(peerId) (\((updatedState.peers[peerId] as? TelegramChannel)?.title ?? "nil")) skip old delete update")
             } else if previousState.pts + ptsCount == pts {
-                updatedState.deleteMessages(messages.map({ MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: $0) }))
+                // NepGram: anti-delete keeps the messages, but the channel's pts still advances (skipping it would
+                // mark a gap and re-request the same batch forever).
+                if !NepGramFeatures.antiDelete {
+                    updatedState.deleteMessages(messages.map({ MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: $0) }))
+                }
                 updatedState.updateChannelState(peerId, pts: pts)
             } else {
                 if channelRecovery.markGap(peerId) {

@@ -17,7 +17,10 @@ extension UpdateInterpreter {
     }
     
     mutating func applyDeleteMessages(_ updateDeleteMessagesData: Api.Update.Cons_updateDeleteMessages) {
-        updatedState.deleteMessagesWithGlobalIds(updateDeleteMessagesData.messages)
+        // NepGram: with anti-delete on, the server's deletion is not applied and the messages stay stored here.
+        if !NepGramFeatures.antiDelete {
+            updatedState.deleteMessagesWithGlobalIds(updateDeleteMessagesData.messages)
+        }
     }
     
     mutating func applyPinnedMessages(_ updatePinnedMessagesData: Api.Update.Cons_updatePinnedMessages) {

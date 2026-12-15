@@ -28,6 +28,7 @@ enum SettingsDestination {
     case edit
     case proxy
     case profile
+    case nepgram
     case stories
     case savedMessages
     case recentCalls
@@ -233,6 +234,8 @@ extension SettingsScreen {
             self.push(SecureIdAuthController(context: context, mode: .list))
         case .watch:
             self.trimPush(watchSettingsController(context: context))
+        case .nepgram:
+            self.trimPush(nepGramSettingsController(context: context))
         case .support:
             let presentationData = self.presentationData
             let supportPeer = Promise<EnginePeer.Id?>()

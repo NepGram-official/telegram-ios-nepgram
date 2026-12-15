@@ -362,7 +362,9 @@ extension ReplayContext {
     
     func applyEditMessage(_ id: MessageId, _ message: StoreMessage) {
         var generatedEvent: (reactionAuthor: Peer, reaction: MessageReaction.Reaction, message: Message, timestamp: Int32)?
+        var previousText: String?
         transaction.updateMessage(id, update: { previousMessage in
+            previousText = previousMessage.text
             let peers: [PeerId:Peer] = previousMessage.peers.reduce([:], { current, value in
                 var current = current
                 current[value.0] = value.1
@@ -379,6 +381,11 @@ extension ReplayContext {
         // here, instead of it; it stores this edit in its place (Postbox's record of recent edits,
         // `fetchedMessagesWithRecentEdits`; owner decision 2026-10-25).
         transaction.recordMessageEdit(message)
+        // NepGram: the text the message had before this edit, kept while the history toggle is on (a replay of the
+        // same edit records nothing: `record` drops a repeat of the newest entry).
+        if let previousText, previousText != message.text {
+            NepGramEditHistory.record(messageId: id, previousText: previousText, date: Int32(Date().timeIntervalSince1970))
+        }
         if let generatedEvent = generatedEvent {
             addedReactionEvents.append(generatedEvent)
         }
