@@ -1,0 +1,45 @@
+workflows:
+  nepgram-ios:
+    name: NepGram (Telegram-iOS) release build
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: '27.1'
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: '*'
+          include: true
+      cancel_previous_builds: true
+    scripts:
+      - name: Fetch submodules
+        script: git submodule update --init --recursive
+      - name: Compute version and build number
+        script: |
+          APP_VERSION=$(python3 -c 'import json;print(json.load(open("versions.json"))["app"])')
+          BUILD_NUMBER=$(($(git rev-list --count HEAD)+$(cat build_number_offset)))
+          echo "export APP_VERSION=$APP_VERSION" >> "$HOME/.nepgram_env"
+          echo "export BUILD_NUMBER=$BUILD_NUMBER" >> "$HOME/.nepgram_env"
+          cat "$HOME/.nepgram_env"
+      - name: Import signing certificates (repo's fake codesigning)
+        script: python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
+      - name: Build release IPA with Bazel
+        script: |
+          . "$HOME/.nepgram_env"
+          python3 -u build-system/Make/Make.py build \
+            --configurationPath=build-system/appstore-configuration.json \
+            --codesigningInformationPath=build-system/fake-codesigning \
+            --configuration=release_arm64 \
+            --buildNumber="$BUILD_NUMBER"
+      - name: Collect NepGram.ipa
+        script: |
+          mkdir -p build/artifacts
+          found=0
+          for f in bazel-out/applebin_ios-ios_arm*-opt-ST-*/bin/Telegram/Telegram.ipa; do
+            if [ -f "$f" ]; then cp "$f" build/artifacts/NepGram.ipa; found=1; fi
+          done
+          if [ "$found" != "1" ]; then echo "Telegram.ipa not found in bazel-out"; exit 1; fi
+          ls -la build/artifacts
+    artifacts:
+      - build/artifacts/**
