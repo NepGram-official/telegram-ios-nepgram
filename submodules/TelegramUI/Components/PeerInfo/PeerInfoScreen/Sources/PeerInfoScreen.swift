@@ -168,6 +168,7 @@ enum PeerInfoSettingsSection {
     case avatar
     case edit
     case proxy
+    case nepgram
     case stories
     case savedMessages
     case recentCalls

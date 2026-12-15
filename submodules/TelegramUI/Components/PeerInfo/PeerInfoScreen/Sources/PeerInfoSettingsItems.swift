@@ -154,6 +154,9 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
         items[.myProfile]!.append(PeerInfoScreenDisclosureItem(id: 0, text: presentationData.strings.Settings_MyProfile, icon: PresentationResourcesSettings.myProfile, action: {
             interaction.openSettings(.profile)
         }))
+        items[.myProfile]!.append(PeerInfoScreenDisclosureItem(id: 1, text: "NepGram Настройка", icon: PresentationResourcesSettings.security, action: {
+            interaction.openSettings(.nepgram)
+        }))
         
         if WalletConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 }).isAvailable {
             let balanceText: NSAttributedString
