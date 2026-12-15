@@ -6,15 +6,31 @@ on:
 
   workflow_dispatch:
 
+# The release steps push a tag + assets with the default token, which is read-only on new repositories.
+permissions:
+  contents: write
+
 jobs:
   build:
-    runs-on: macos-13
+    # The xcode-27 image carries Xcode 27.1 (default), the version versions.json pins; macos-13 is retired.
+    runs-on: xcode-27
 
     steps:
       - uses: actions/checkout@v2
         with:
           submodules: 'recursive'
           fetch-depth: '0'
+
+      - name: Free disk space
+        run: |
+          set -x
+          # The image ships ~14 GB free; a release Bazel build needs more. Drop what the build never touches
+          # (Xcode 27.1, selected below, stays).
+          sudo rm -rf /Applications/Xcode_27.app /Applications/Xcode_27.2.app
+          sudo rm -rf /Applications/Xcode_27.0.app
+          sudo rm -rf "$HOME/Library/Android/sdk"
+          sudo rm -rf /Applications/Google_Chrome.app /Applications/Google_Chrome_for_testing.app "/Applications/Microsoft Edge.app" /Applications/Firefox.app
+          df -h /
 
       - name: Set active Xcode path
         run: |
