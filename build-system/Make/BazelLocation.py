@@ -105,22 +105,62 @@ def locate_bazel(base_path, cache_host_or_path, cache_dir):
 
 
     if not os.path.isfile(bazel_path):
-        call_executable([
-            'curl',
-            '-L',
+        download_urls = [
             'https://github.com/bazelbuild/bazel/releases/download/{version}/{name}'.format(
                 version=versions.bazel_version,
                 name=bazel_name
             ),
-            '--output',
-            bazel_path
-        ])
+            'https://releases.bazel.build/{version}/release/{name}'.format(
+                version=versions.bazel_version,
+                name=bazel_name
+            ),
+        ]
 
-        if os.path.isfile(bazel_path) and versions.bazel_version_sha256 is not None:
-            test_sha256 = calculate_sha256(bazel_path)
-            if test_sha256 != versions.bazel_version_sha256:
-                print(f"Bazel at {bazel_path} does not match SHA256 {versions.bazel_version_sha256}, removing")
+        max_attempts = 3
+        download_error = None
+        for attempt in range(1, max_attempts + 1):
+            for url in download_urls:
+                print(f"Downloading Bazel from {url} (attempt {attempt}/{max_attempts})")
+                if os.path.isfile(bazel_path):
+                    os.remove(bazel_path)
+                call_executable([
+                    'curl',
+                    '-L',
+                    '--fail',
+                    '--retry', '3',
+                    '--retry-delay', '2',
+                    '--connect-timeout', '30',
+                    url,
+                    '--output',
+                    bazel_path
+                ], check_result=False)
+
+                if not os.path.isfile(bazel_path):
+                    download_error = f"curl produced no file from {url}"
+                    continue
+
+                test_sha256 = calculate_sha256(bazel_path)
+                if versions.bazel_version_sha256 is None or test_sha256 == versions.bazel_version_sha256:
+                    download_error = None
+                    break
+
+                download_error = "SHA256 mismatch: got {}, expected {} from {}".format(
+                    test_sha256, versions.bazel_version_sha256, url)
+                print(f"Bazel download failed verification: {download_error}, removing")
                 os.remove(bazel_path)
+
+            if download_error is None:
+                break
+
+        if not os.path.isfile(bazel_path):
+            raise RuntimeError(
+                "Failed to download Bazel {version} ({name}) after {attempts} attempts: {error}".format(
+                    version=versions.bazel_version,
+                    name=bazel_name,
+                    attempts=max_attempts,
+                    error=download_error
+                )
+            )
 
         if resolved_cache_host is not None and versions.bazel_version_sha256 is not None:
             http_cache_host = transform_cache_host_into_http(resolved_cache_host)
@@ -141,6 +181,11 @@ def locate_bazel(base_path, cache_host_or_path, cache_dir):
             cached_path = '{}/cas/{}/{}'.format(resolved_cache_path, cache_cas_id, cache_cas_name_value)
             os.makedirs(os.path.dirname(cached_path), exist_ok=True)
             shutil.copyfile(bazel_path, cached_path)
+
+    if not os.path.isfile(bazel_path):
+        raise RuntimeError(
+            "Bazel executable is missing at {path} after download".format(path=bazel_path)
+        )
 
     if not os.access(bazel_path, os.X_OK):
         st = os.stat(bazel_path)
