@@ -24,6 +24,10 @@ workflows:
           cat "$HOME/.nepgram_env"
       - name: Import signing certificates (repo's fake codesigning)
         script: python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
+      - name: Install Metal toolchain (required for .metal shaders)
+        script: |
+          xcodebuild -downloadComponent MetalToolchain || true
+          xcrun -f metal && echo "metal toolchain OK"
       - name: Build release IPA with Bazel
         script: |
           . "$HOME/.nepgram_env"
