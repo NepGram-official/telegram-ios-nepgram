@@ -9,6 +9,21 @@ SOURCE_DIR="$2"
 BUILD_DIR=$(echo "$(cd "$(dirname "$3")"; pwd -P)/$(basename "$3")")
 OPENSSL_DIR="$4"
 
+# The Bazel genrule pins PATH to /bin:/usr/bin:/usr/local/bin, which lacks
+# /usr/sbin (sysctl) and Homebrew's prefix. TDLib's CMake enables ccache as a
+# compile launcher when it finds the binary, but make then fails with
+# "ccache: command not found" (exit 127) if it is not resolvable via PATH.
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/sbin:$PATH"
+
+if ! command -v ccache >/dev/null 2>&1; then
+  # CMake's find_program may still locate a ccache outside of PATH and turn
+  # the launcher on; give make a pass-through shim so it always resolves.
+  mkdir -p "$BUILD_DIR/nepgram-shim"
+  printf '#!/bin/sh\nexec "$@"\n' > "$BUILD_DIR/nepgram-shim/ccache"
+  chmod +x "$BUILD_DIR/nepgram-shim/ccache"
+  export PATH="$BUILD_DIR/nepgram-shim:$PATH"
+fi
+
 openssl_crypto_library="${OPENSSL_DIR}/lib/libcrypto.a"
 options=""
 options="$options -DOPENSSL_FOUND=1"
