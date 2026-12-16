@@ -72,22 +72,23 @@ jobs:
             --configurationPath="build-system/appstore-configuration.json" \
             --codesigningInformationPath=build-system/fake-codesigning \
             --configuration=release_arm64 \
-            --buildNumber="$BUILD_NUMBER"
+            --buildNumber="$BUILD_NUMBER" \
+            --outputBuildArtifactsPath=build/artifacts
 
-          # collect ipa
+          # collect ipa (Make.py already placed Telegram.ipa here)
           OUTPUT_PATH="build/artifacts"
-          rm -rf "$OUTPUT_PATH"
           mkdir -p "$OUTPUT_PATH"
-          for f in bazel-out/applebin_ios-ios_arm*-opt-ST-*/bin/Telegram/Telegram.ipa; do
-            cp "$f" "$OUTPUT_PATH/NepGram.ipa"
-          done
-
-          # collect dsym
-          mkdir -p build/DSYMs
-          for f in bazel-out/applebin_ios-ios_arm*-opt-ST-*/bin/Telegram/*.dSYM; do
-            cp -R "$f" build/DSYMs/
-          done
-          zip -r "./$OUTPUT_PATH/NepGram.DSYMs.zip" build/DSYMs 1>/dev/null
+          if [ -f "$OUTPUT_PATH/Telegram.ipa" ]; then
+            mv "$OUTPUT_PATH/Telegram.ipa" "$OUTPUT_PATH/NepGram.ipa"
+          elif [ -f "bazel-bin/Telegram/Telegram.ipa" ]; then
+            cp "bazel-bin/Telegram/Telegram.ipa" "$OUTPUT_PATH/NepGram.ipa"
+          else
+            echo "Telegram.ipa not found"; exit 1
+          fi
+          if [ -f "$OUTPUT_PATH/Telegram.DSYMs.zip" ]; then
+            mv "$OUTPUT_PATH/Telegram.DSYMs.zip" "$OUTPUT_PATH/NepGram.DSYMs.zip"
+          fi
+          ls -la "$OUTPUT_PATH"
 
       - name: Create Release
         id: create_release

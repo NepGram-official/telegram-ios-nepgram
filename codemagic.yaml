@@ -35,15 +35,21 @@ workflows:
             --configurationPath=build-system/appstore-configuration.json \
             --codesigningInformationPath=build-system/fake-codesigning \
             --configuration=release_arm64 \
-            --buildNumber="$BUILD_NUMBER"
+            --buildNumber="$BUILD_NUMBER" \
+            --outputBuildArtifactsPath=build/artifacts
       - name: Collect NepGram.ipa
         script: |
           mkdir -p build/artifacts
-          found=0
-          for f in bazel-out/applebin_ios-ios_arm*-opt-ST-*/bin/Telegram/Telegram.ipa; do
-            if [ -f "$f" ]; then cp "$f" build/artifacts/NepGram.ipa; found=1; fi
-          done
-          if [ "$found" != "1" ]; then echo "Telegram.ipa not found in bazel-out"; exit 1; fi
+          if [ -f build/artifacts/Telegram.ipa ]; then
+            mv build/artifacts/Telegram.ipa build/artifacts/NepGram.ipa
+          elif [ -f bazel-bin/Telegram/Telegram.ipa ]; then
+            cp bazel-bin/Telegram/Telegram.ipa build/artifacts/NepGram.ipa
+          else
+            echo "Telegram.ipa not found in build/artifacts or bazel-bin"; exit 1
+          fi
+          if [ -f build/artifacts/Telegram.DSYMs.zip ]; then
+            mv build/artifacts/Telegram.DSYMs.zip build/artifacts/NepGram.DSYMs.zip
+          fi
           ls -la build/artifacts
     artifacts:
       - build/artifacts/**
