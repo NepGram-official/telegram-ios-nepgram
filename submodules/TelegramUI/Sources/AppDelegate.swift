@@ -687,9 +687,20 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             networkEngineFactory: RustNetworkEngineFactory()
         )
         
-        guard let appGroupUrl = maybeAppGroupUrl else {
-            self.mainWindow?.presentNative(UIAlertController(title: nil, message: "Error 2", preferredStyle: .alert))
-            return true
+        // A build sideloaded with a free Apple ID carries no app-group entitlement, so the shared
+        // container does not exist and `containerURL` returns nil. Bailing out here used to leave
+        // the window with no content: the scene attaches right after didFinishLaunching and
+        // re-assigns window.rootViewController, which tears down the alert presented above, so the
+        // user saw a permanent black screen. Keep going with a private folder inside the app's own
+        // container instead — the main app works, only the extensions lose access to the data.
+        let appGroupUrl: URL
+        if let url = maybeAppGroupUrl {
+            appGroupUrl = url
+        } else {
+            let ownContainer = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            let fallbackUrl = ownContainer.appendingPathComponent("NepGramShared", isDirectory: true)
+            try? FileManager.default.createDirectory(at: fallbackUrl, withIntermediateDirectories: true, attributes: nil)
+            appGroupUrl = fallbackUrl
         }
         
         var isDebugConfiguration = false
