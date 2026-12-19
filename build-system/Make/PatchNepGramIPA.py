@@ -1,0 +1,112 @@
+"""Post-build fixups for the NepGram fork's IPA.
+
+The upstream build produces an app that still looks like stock Telegram:
+  * CFBundleDisplayName/CFBundleName come out as "Telegram" (the AppStoreLLC
+    xcconfig historically set APP_NAME=Telegram);
+  * the home screen icon is rendered from the Telegram.icon composer into
+    Assets.car, and CFBundlePrimaryIcon carries CFBundleIconName pointing at
+    that compiled asset.
+
+Running this on the freshly built .ipa rewrites it in place:
+  * display/bundle names become "NepGram" everywhere they were exactly
+    "Telegram" (main app + extensions);
+  * CFBundleIconName is dropped so iOS falls back to the loose PNGs named by
+    CFBundleIconFiles;
+  * those PNGs (Telegram60x60@2x.png, Telegram76x76@2x~ipad.png) are replaced
+    with the NepGram (Neptune) artwork from DefaultAppIcon.xcassets.
+
+Usage: python3 build-system/Make/PatchNepGramIPA.py path/to/Telegram.ipa
+Idempotent: safe to run on an already-patched IPA.
+"""
+import io
+import os
+import plistlib
+import shutil
+import sys
+import zipfile
+
+from PIL import Image
+
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+ICON_SOURCE = os.path.join(
+    REPO_ROOT,
+    "Telegram",
+    "Telegram-iOS",
+    "DefaultAppIcon.xcassets",
+    "AppIconLLC.appiconset",
+    "Simple-iTunesArtwork.png",
+)
+ICON_TARGETS = {
+    "Payload/Telegram.app/Telegram60x60@2x.png": (120, 120),
+    "Payload/Telegram.app/Telegram76x76@2x~ipad.png": (152, 152),
+}
+
+
+def prepare_icons():
+    img = Image.open(ICON_SOURCE).convert("RGBA")
+    icons = {}
+    for path, (w, h) in ICON_TARGETS.items():
+        buf = io.BytesIO()
+        img.resize((w, h), Image.LANCZOS).save(buf, "PNG")
+        icons[path] = buf.getvalue()
+    return icons
+
+
+def patch_plist(data, filename):
+    try:
+        pl = plistlib.loads(data)
+    except Exception:
+        return data, False
+    if not isinstance(pl, dict):
+        return data, False
+    changed = False
+    if pl.get("CFBundleDisplayName") == "Telegram":
+        pl["CFBundleDisplayName"] = "NepGram"
+        changed = True
+    if filename == "Payload/Telegram.app/Info.plist":
+        if pl.get("CFBundleName") == "Telegram":
+            pl["CFBundleName"] = "NepGram"
+            changed = True
+        primary = pl.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon")
+        if primary and "CFBundleIconName" in primary:
+            del primary["CFBundleIconName"]
+            changed = True
+    if not changed:
+        return data, False
+    return plistlib.dumps(pl, fmt=plistlib.FMT_BINARY), True
+
+
+def main():
+    if len(sys.argv) != 2:
+        print("usage: PatchNepGramIPA.py <ipa>", file=sys.stderr)
+        return 2
+    ipa_path = sys.argv[1]
+    if not os.path.exists(ipa_path):
+        print("ipa not found: %s" % ipa_path, file=sys.stderr)
+        return 1
+
+    icons = prepare_icons()
+    tmp_path = ipa_path + ".tmp"
+    patched_plists = 0
+    replaced_icons = 0
+    with zipfile.ZipFile(ipa_path) as zin, zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            data = zin.read(item.filename)
+            if item.filename in icons:
+                data = icons[item.filename]
+                replaced_icons += 1
+            elif item.filename.endswith("Info.plist"):
+                data, changed = patch_plist(data, item.filename)
+                if changed:
+                    patched_plists += 1
+            zout.writestr(item, data)
+    shutil.move(tmp_path, ipa_path)
+    print(
+        "PatchNepGramIPA: %s: %d icons replaced, %d plists patched"
+        % (ipa_path, replaced_icons, patched_plists)
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

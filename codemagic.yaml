@@ -47,6 +47,7 @@ workflows:
           else
             echo "Telegram.ipa not found in build/artifacts or bazel-bin"; exit 1
           fi
+          python3 build-system/Make/PatchNepGramIPA.py build/artifacts/NepGram.ipa
           if [ -f build/artifacts/Telegram.DSYMs.zip ]; then
             mv build/artifacts/Telegram.DSYMs.zip build/artifacts/NepGram.DSYMs.zip
           fi
