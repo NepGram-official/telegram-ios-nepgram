@@ -27,7 +27,7 @@ import zipfile
 
 from PIL import Image
 
-REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 ICON_SOURCE = os.path.join(
     REPO_ROOT,
     "Telegram",
