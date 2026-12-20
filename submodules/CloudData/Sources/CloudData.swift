@@ -9,9 +9,39 @@ private enum FetchError {
     case networkUnavailable
 }
 
+// CKContainer.default() traps (EXC_BREAKPOINT inside CloudKit's one-time container
+// lookup) instead of failing lazily when the app carries no iCloud container
+// entitlement — which is what a sideload with a free Apple ID produces, since such a
+// provisioning profile has no iCloud containers. The profile ships inside the app
+// bundle, so ask it rather than CloudKit: with no container there is nothing to fetch
+// here, and the caller already maps the error to "no data" and moves on.
+private let hasICloudContainerEntitlement: Bool = {
+    guard let path = Bundle.main.path(forResource: "embedded", ofType: "mobileprovision"),
+ let blob = FileManager.default.contents(atPath: path),
+          let contents = String(data: blob, encoding: .isoLatin1),
+          let xmlStart = contents.range(of: "<?xml"),
+          let xmlEnd = contents.range(of: "</plist>"),
+          xmlStart.upperBound <= xmlEnd.lowerBound else {
+        return false
+    }
+    let xml = String(contents[xmlStart.lowerBound ..< xmlEnd.upperBound])
+    guard let data = xml.data(using: .utf8),
+          let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+          let root = plist as? [String: Any],
+          let entitlements = root["Entitlements"] as? [String: Any],
+          let containers = entitlements["com.apple.developer.icloud-container-identifiers"] as? [String] else {
+        return false
+    }
+    return !containers.isEmpty
+}()
+
 @available(iOS 10.0, *)
 private func fetchRawData(prefix: String) -> Signal<Data, FetchError> {
     return Signal { subscriber in
+        guard hasICloudContainerEntitlement else {
+            subscriber.putError(.generic)
+            return EmptyDisposable
+        }
         let container = CKContainer.default()
         let publicDatabase = container.database(with: .public)
         let recordId = CKRecord.ID(recordName: "emergency-datacenter-\(prefix)")
