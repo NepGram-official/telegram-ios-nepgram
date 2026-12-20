@@ -85,6 +85,8 @@ jobs:
           else
             echo "Telegram.ipa not found"; exit 1
           fi
+          # Pillow may be missing on the runner; the script also falls back to sips.
+          python3 -m pip install --user --quiet pillow || true
           python3 build-system/Make/PatchNepGramIPA.py "$OUTPUT_PATH/NepGram.ipa"
           if [ -f "$OUTPUT_PATH/Telegram.DSYMs.zip" ]; then
             mv "$OUTPUT_PATH/Telegram.DSYMs.zip" "$OUTPUT_PATH/NepGram.DSYMs.zip"

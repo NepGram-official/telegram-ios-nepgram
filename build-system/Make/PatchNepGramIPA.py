@@ -22,10 +22,15 @@ import io
 import os
 import plistlib
 import shutil
+import subprocess
 import sys
+import tempfile
 import zipfile
 
-from PIL import Image
+try:
+    from PIL import Image
+except ImportError:  # Pillow may be absent on CI runners; fall back to sips.
+    Image = None
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 ICON_SOURCE = os.path.join(
@@ -42,13 +47,33 @@ ICON_TARGETS = {
 }
 
 
-def prepare_icons():
+def _resize_with_pillow(w, h):
     img = Image.open(ICON_SOURCE).convert("RGBA")
+    buf = io.BytesIO()
+    img.resize((w, h), Image.LANCZOS).save(buf, "PNG")
+    return buf.getvalue()
+
+
+def _resize_with_sips(w, h):
+    # macOS built-in image tool; used when Pillow is unavailable.
+    fd, tmp_out = tempfile.mkstemp(suffix=".png")
+    os.close(fd)
+    try:
+        subprocess.check_call(["sips", "-z", str(h), str(w), ICON_SOURCE, "--out", tmp_out])
+        with open(tmp_out, "rb") as fh:
+            return fh.read()
+    finally:
+        if os.path.exists(tmp_out):
+            os.unlink(tmp_out)
+
+
+def prepare_icons():
     icons = {}
     for path, (w, h) in ICON_TARGETS.items():
-        buf = io.BytesIO()
-        img.resize((w, h), Image.LANCZOS).save(buf, "PNG")
-        icons[path] = buf.getvalue()
+        if Image is not None:
+            icons[path] = _resize_with_pillow(w, h)
+        else:
+            icons[path] = _resize_with_sips(w, h)
     return icons
 
 
