@@ -1109,8 +1109,20 @@ public final class ChatTitleComponent: Component {
                                     } else {
                                         userPresence = TelegramUserPresence(status: .none, lastActivity: 0)
                                     }
+                                    let customPresenceText: String?
+                                    if let username = user.username, !username.isEmpty {
+                                        customPresenceText = "Находится в чате с @\(username)"
+                                    } else {
+                                        customPresenceText = nil
+                                    }
                                     let (string, activity) = stringAndActivityForUserPresence(strings: component.strings, dateTimeFormat: component.dateTimeFormat, presence: EnginePeer.Presence(userPresence), relativeTo: Int32(timestamp))
-                                    let attributedString = NSAttributedString(string: string, font: subtitleFont, textColor: activity ? component.theme.rootController.navigationBar.accentTextColor : component.theme.chat.inputPanel.inputControlColor)
+                                    let finalString: String
+                                    if let custom = customPresenceText {
+                                        finalString = custom
+                                    } else {
+                                        finalString = string
+                                    }
+                                    let attributedString = NSAttributedString(string: finalString, font: subtitleFont, textColor: activity ? component.theme.rootController.navigationBar.accentTextColor : component.theme.chat.inputPanel.inputControlColor)
                                     state = .info(attributedString, activity ? .online : .lastSeenTime)
                                 } else {
                                     let string = NSAttributedString(string: "", font: subtitleFont, textColor: component.theme.chat.inputPanel.inputControlColor)

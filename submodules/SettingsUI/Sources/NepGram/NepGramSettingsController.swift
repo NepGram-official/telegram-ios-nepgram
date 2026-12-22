@@ -15,9 +15,9 @@ public enum NepGramToggle: String, CaseIterable {
     case ghostMode = "nepgram.ghostMode"
     case hideOnline = "nepgram.hideOnline"
     case antiDelete = "nepgram.antiDelete"
-    case editHistory = "nepgram.editHistory"
     case badges = "nepgram.badges"
     case roundIcon = "nepgram.roundIcon"
+    case snow = "nepgram.snow"
 
     public var title: String {
         switch self {
@@ -27,12 +27,30 @@ public enum NepGramToggle: String, CaseIterable {
             return "Скрыть «в сети»"
         case .antiDelete:
             return "Антиудаление"
-        case .editHistory:
-            return "История правок"
         case .badges:
             return "Бейджи на иконке"
         case .roundIcon:
             return "Круглая иконка"
+        case .snow:
+            return "Снегопад"
+        }
+    }
+
+    /// The row's icon, generated from the NepGram round logo (`TelegramUI/Images.xcassets/NepGram/…`).
+    public var iconName: String? {
+        switch self {
+        case .ghostMode:
+            return "NepGram/GhostMode"
+        case .hideOnline:
+            return "NepGram/HideOnline"
+        case .antiDelete:
+            return "NepGram/AntiDelete"
+        case .badges:
+            return "NepGram/Badges"
+        case .roundIcon:
+            return "NepGram/RoundIcon"
+        case .snow:
+            return "NepGram/Snow"
         }
     }
 
@@ -70,11 +88,9 @@ public enum NepGramToggle: String, CaseIterable {
 
 private final class NepGramSettingsControllerArguments {
     let update: (NepGramToggle, Bool) -> Void
-    let openHistory: () -> Void
 
-    init(update: @escaping (NepGramToggle, Bool) -> Void, openHistory: @escaping () -> Void) {
+    init(update: @escaping (NepGramToggle, Bool) -> Void) {
         self.update = update
-        self.openHistory = openHistory
     }
 }
 
@@ -85,7 +101,7 @@ private enum NepGramSettingsSection: Int32 {
 private enum NepGramSettingsControllerEntry: ItemListNodeEntry {
     case header(PresentationTheme, String)
     case toggle(PresentationTheme, NepGramToggle, Bool, Int32)
-    case historyAction(PresentationTheme, String)
+    case link(PresentationTheme, String, String, Int32)
     case historyEntry(PresentationTheme, String, String, Int32)
     case footer(PresentationTheme, String)
 
@@ -99,10 +115,10 @@ private enum NepGramSettingsControllerEntry: ItemListNodeEntry {
             return 0
         case let .toggle(_, _, _, index):
             return 1 + index
-        case .historyAction:
-            return 50
+        case let .link(_, _, _, index):
+            return 500 + index
         case let .historyEntry(_, _, _, index):
-            return 200 + index
+            return 100 + index
         case .footer:
             return 1000
         }
@@ -122,8 +138,8 @@ private enum NepGramSettingsControllerEntry: ItemListNodeEntry {
             } else {
                 return false
             }
-        case let .historyAction(lhsTheme, lhsText):
-            if case let .historyAction(rhsTheme, rhsText) = rhs, lhsTheme === rhsTheme, lhsText == rhsText {
+        case let .link(lhsTheme, lhsTitle, lhsValue, lhsIndex):
+            if case let .link(rhsTheme, rhsTitle, rhsValue, rhsIndex) = rhs, lhsTheme === rhsTheme, lhsTitle == rhsTitle, lhsValue == rhsValue, lhsIndex == rhsIndex {
                 return true
             } else {
                 return false
@@ -153,12 +169,12 @@ private enum NepGramSettingsControllerEntry: ItemListNodeEntry {
         case let .header(_, text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
         case let .toggle(_, toggle, value, _):
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: toggle.title, value: value, sectionId: self.section, style: .blocks, updated: { updated in
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: toggle.iconName.flatMap { UIImage(bundleImageName: $0) }, title: toggle.title, value: value, sectionId: self.section, style: .blocks, updated: { updated in
                 arguments.update(toggle, updated)
             })
-        case let .historyAction(_, text):
-            return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: text, kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
-                arguments.openHistory()
+        case let .link(_, title, value, _):
+            return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: "\(title): \(value)", kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
+                UIPasteboard.general.string = value
             })
         case let .historyEntry(_, date, text, _):
             return ItemListTextItem(presentationData: presentationData, text: .plain("\(date)\n\(text)"), sectionId: self.section, style: .blocks)
@@ -168,17 +184,19 @@ private enum NepGramSettingsControllerEntry: ItemListNodeEntry {
     }
 }
 
-private func nepGramSettingsEntries(presentationData: PresentationData, settings: [NepGramToggle: Bool], showHistory: Bool) -> [NepGramSettingsControllerEntry] {
+private func nepGramSettingsEntries(presentationData: PresentationData, settings: [NepGramToggle: Bool]) -> [NepGramSettingsControllerEntry] {
     var entries: [NepGramSettingsControllerEntry] = []
 
     entries.append(.header(presentationData.theme, "NepGram"))
     for (index, toggle) in NepGramToggle.allCases.enumerated() {
         entries.append(.toggle(presentationData.theme, toggle, settings[toggle] ?? toggle.defaultValue, Int32(index)))
     }
-    if showHistory {
-        entries.append(.historyAction(presentationData.theme, "Показать историю правок (\(NepGramEditHistory.entries.count))"))
-    }
-    entries.append(.footer(presentationData.theme, "Режим призрака прячет время последнего появления (значит «в сети») и не даёт отправлять индикатор набора. Антиудаление не даёт собеседникам удалять отправленные вам сообщения, а история правок сохраняет прежние тексты сообщений."))
+    entries.append(.header(presentationData.theme, "Ссылки"))
+    entries.append(.link(presentationData.theme, "Канал", "t.me/NepTun_Apps", 0))
+    entries.append(.link(presentationData.theme, "Телефон", "+1003796975508", 1))
+    entries.append(.link(presentationData.theme, "ID", "+1003796975508", 2))
+    entries.append(.link(presentationData.theme, "Дата-центр", "DC2, Amsterdam, NL", 3))
+    entries.append(.footer(presentationData.theme, "Режим призрака прячет время последнего появления (значит «в сети») и не даёт отправлять индикатор набора. Антиудаление не даёт собеседникам удалять отправленные вам сообщения, а история правок сохраняет прежние тексты сообщений — нажмите на сообщение и выберите «Посмотреть список изменений»."))
 
     return entries
 }
@@ -200,7 +218,6 @@ private func applyNepGramPresencePrivacy(context: AccountContext) {
 public func nepGramSettingsController(context: AccountContext) -> ViewController {
     var currentSettings = NepGramToggle.currentValues
     let settingsPromise = ValuePromise(currentSettings, ignoreRepeated: true)
-    var listController: ItemListController?
 
     let arguments = NepGramSettingsControllerArguments(update: { toggle, value in
         NepGramToggle.write(toggle, value)
@@ -211,51 +228,57 @@ public func nepGramSettingsController(context: AccountContext) -> ViewController
         if toggle == .ghostMode || toggle == .hideOnline {
             applyNepGramPresencePrivacy(context: context)
         }
-    }, openHistory: {
-        listController?.navigationController?.pushViewController(nepGramEditHistoryController(context: context), animated: true)
+        if toggle == .snow {
+            NepGramSnowOverlay.shared.sync()
+        }
     })
 
     let signal = combineLatest(context.sharedContext.presentationData, settingsPromise.get())
     |> deliverOnMainQueue
     |> map { presentationData, settings -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("NepGram Настройка"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: nepGramSettingsEntries(presentationData: presentationData, settings: settings, showHistory: settings[.editHistory] ?? false), style: .blocks, animateChanges: false)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: nepGramSettingsEntries(presentationData: presentationData, settings: settings), style: .blocks, animateChanges: false)
 
         return (controllerState, (listState, arguments))
     }
 
-    let controller = ItemListController(context: context, state: signal)
-    listController = controller
-    return controller
+    return ItemListController(context: context, state: signal)
 }
 
-private func nepGramEditHistoryEntries(presentationData: PresentationData) -> [NepGramSettingsControllerEntry] {
-    var entries: [NepGramSettingsControllerEntry] = []
-    entries.append(.header(presentationData.theme, "История правок"))
+// История правок вынесена из настроек: открывается долгим нажатием на сообщение → «Посмотреть список изменений».
 
-    let stored = NepGramEditHistory.entries
-    if stored.isEmpty {
-        entries.append(.footer(presentationData.theme, "Пока пусто. Включите «История правок» на предыдущем экране, а затем отредактируйте любое сообщение — его прежний текст появится здесь."))
-    }
-    for (index, entry) in stored.enumerated() {
-        let date = stringForMediumDate(timestamp: entry.date, strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat, withTime: true)
-        entries.append(.historyEntry(presentationData.theme, date, entry.text, Int32(index)))
-    }
-    return entries
-}
-
-public func nepGramEditHistoryController(context: AccountContext) -> ViewController {
-    let arguments = NepGramSettingsControllerArguments(update: { _, _ in }, openHistory: {})
+/// Список прежних текстов одного сообщения (или всех, если `messageId` не задан).
+public func nepGramEditHistoryController(context: AccountContext, peerId: PeerId? = nil, messageId: Int32? = nil) -> ViewController {
+    let arguments = NepGramSettingsControllerArguments(update: { _, _ in })
 
     let signal = context.sharedContext.presentationData
     |> deliverOnMainQueue
     |> map { presentationData -> (ItemListControllerState, (ItemListNodeState, Any)) in
-        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("История правок"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: nepGramEditHistoryEntries(presentationData: presentationData), style: .blocks, animateChanges: false)
+        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("Список изменений"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+
+        var entries: [NepGramSettingsControllerEntry] = []
+        entries.append(.header(presentationData.theme, "Список изменений"))
+        let stored = NepGramEditHistory.entries.filter { entry in
+            if let peerId, entry.peerId != peerId.toInt64() {
+                return false
+            }
+            if let messageId, entry.messageId != messageId {
+                return false
+            }
+            return true
+        }
+        if stored.isEmpty {
+            entries.append(.footer(presentationData.theme, "Пока пусто. Отредактируйте сообщение — его прежний текст появится здесь."))
+        }
+        for (index, entry) in stored.enumerated() {
+            let date = stringForMediumDate(timestamp: entry.date, strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat, withTime: true)
+            entries.append(.historyEntry(presentationData.theme, date, entry.text, Int32(index)))
+        }
+
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: false)
 
         return (controllerState, (listState, arguments))
     }
 
-    let controller = ItemListController(context: context, state: signal)
-    return controller
+    return ItemListController(context: context, state: signal)
 }

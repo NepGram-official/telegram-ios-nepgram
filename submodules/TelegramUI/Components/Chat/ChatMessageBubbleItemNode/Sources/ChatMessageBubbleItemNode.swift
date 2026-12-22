@@ -811,6 +811,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
     }
     
     private var selectionNode: ChatMessageSelectionNode?
+    // NepGram: the red bin drawn over a message the server tried to delete while anti-delete was on.
+    private var nepGramDeletedMarkNode: ASDisplayNode?
     // Without bubbles: where the selection checkmark centres, from the last layout (nil with bubbles).
     private var bubblelessSelectionCheckCenterY: CGFloat?
     // Without bubbles: the rect and card the message lifts on for its menu, from its last layout (spec 5.9); nil with bubbles.
@@ -6512,6 +6514,9 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         // Outside both branches on purpose: the animated one only touches the background when the
         // frame CHANGED, and a tear can move while the bubble does not.
         strongSelf.updateBackgroundTear(unsupportedZones, backgroundFrame: backgroundFrame, animation: animation)
+        // NepGram: mark a message anti-delete kept, on every layout (both branches above only touch the
+        // background when the frame changed).
+        strongSelf.updateNepGramDeletedMark(backgroundFrame: backgroundFrame, item: item)
         strongSelf.updateBubblelessTear(zones: bubblelessStripZones, width: params.width, theme: item.presentationData.theme.theme)
         if strongSelf.bubblelessContextLiftView != nil {
             strongSelf.updateBubblelessContextLiftLayout(backgroundFrame: backgroundFrame, item: item, animation: animation)
@@ -8386,6 +8391,44 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
             appendChatMessageBubblelessTearEdge(contours.paperBelow, to: path, y: zone.maxY - chatMessageBubblelessUnsupportedTearDepth, fallbackY: chatMessageBubblelessUnsupportedTearDepth * 0.5, from: -overhang, to: width + overhang)
         }
         tearLayer.path = path
+    }
+
+    /// NepGram: a message the server tried to delete while anti-delete was on is kept stored, so it is drawn
+    /// half-transparent with a red bin instead of passing for an ordinary message. Runs on every layout; the bin
+    /// is created once and kept above the content so a photo doesn't hide it.
+    private func updateNepGramDeletedMark(backgroundFrame: CGRect, item: ChatMessageItem) {
+        let marked = NepGramFeatures.antiDelete && NepGramDeletedMarks.contains(item.message.id)
+        if marked {
+            let node: ASDisplayNode
+            if let existing = self.nepGramDeletedMarkNode {
+                node = existing
+            } else {
+                node = ASDisplayNode()
+                node.isLayerBacked = true
+                node.alpha = 0.9
+                if let image = generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: UIColor.red) {
+                    node.layer.contents = image.cgImage
+                    node.layer.contentsGravity = .resizeAspect
+                } else {
+                    node.backgroundColor = UIColor.red
+                }
+                self.nepGramDeletedMarkNode = node
+            }
+            let superview = self.mainContextSourceNode.contentNode
+            if node.supernode !== superview || superview.subnodes.last !== node {
+                superview.addSubnode(node)
+            }
+            let side: CGFloat = 16.0
+            node.frame = CGRect(x: backgroundFrame.maxX - side - 5.0, y: backgroundFrame.maxY - side - 5.0, width: side, height: side)
+            node.isHidden = false
+            self.backgroundNode.alpha = 0.5
+        } else {
+            if let node = self.nepGramDeletedMarkNode {
+                self.nepGramDeletedMarkNode = nil
+                node.removeFromSupernode()
+            }
+            self.backgroundNode.alpha = 1.0
+        }
     }
 
     private func updateBackgroundTear(_ zones: [CGRect], backgroundFrame: CGRect, animation: ListViewItemUpdateAnimation) {

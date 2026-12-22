@@ -2261,6 +2261,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         self.isActivePromise.set(true)
         self.chatReadHold.didBecomeActive()
 
+        // NepGram: подтянуть снегопад, если он включён в настройках.
+        NepGramSnowOverlay.shared.sync()
+
         self.resetBadge()
         
         self.maybeCheckForUpdates()

@@ -1472,7 +1472,23 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                         })))
                     }
                 }
-                
+
+                // NepGram: история правок — прежние тексты этого сообщения (показывается, только если они есть).
+                let hasNepGramHistory = NepGramEditHistory.entries.contains(where: { $0.peerId == message.id.peerId.toInt64() && $0.messageId == message.id.id })
+                if hasNepGramHistory {
+                    actions.append(.action(ContextMenuActionItem(text: "Посмотреть список изменений", icon: { theme in
+                        return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Copy"), color: theme.actionSheet.primaryTextColor)
+                    }, action: { c, _ in
+                        c?.dismiss(completion: {
+                            guard let navigationController = controllerInteraction.navigationController() else {
+                                return
+                            }
+                            let historyController = nepGramEditHistoryController(context: context, peerId: message.id.peerId, messageId: message.id.id)
+                            navigationController.pushViewController(historyController, animated: true)
+                        })
+                    })))
+                }
+
                 var showTranslateIfTopical = false
                 if let peer = chatPresentationInterfaceState.renderedPeer?.chatMainPeer as? TelegramChannel, !(peer.addressName ?? "").isEmpty {
                     showTranslateIfTopical = true

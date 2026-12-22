@@ -325,6 +325,17 @@ extension ReplayContext {
     }
     
     func applyDeleteMessagesWithGlobalIds(_ ids: [Int32]) {
+        // NepGram: with anti-delete on the messages stay stored; they are remembered here (this is the only
+        // place that both knows the ids are being dropped and has the transaction to resolve them against)
+        // so the bubble can mark them half-transparent with a red bin. Ids naming nothing stored fall through:
+        // there is nothing to keep, but the counters below still have to be forgotten.
+        if NepGramFeatures.antiDelete {
+            let stored = transaction.messageIdsForGlobalIds(ids)
+            if !stored.isEmpty {
+                NepGramDeletedMarks.record(stored)
+                return
+            }
+        }
         // An id that names no stored message names no chat: the counters that could count it are forgotten.
         let attributed = transaction.messageIdsForGlobalIds(ids).count
         var resourceIds: [MediaResourceId] = []
@@ -341,6 +352,20 @@ extension ReplayContext {
     }
     
     func applyDeleteMessages(_ ids: [MessageId]) {
+        // NepGram: anti-delete keeps the cloud messages (private chats and channels) and marks them, so a kept
+        // deletion doesn't read as an ordinary message. Scheduled and quick-reply deletions are this app's own
+        // bookkeeping — the messages are gone from their lists either way — and still apply.
+        var ids = ids
+        if NepGramFeatures.antiDelete {
+            let kept = ids.filter { $0.namespace == Namespaces.Message.Cloud }
+            if !kept.isEmpty {
+                NepGramDeletedMarks.record(kept)
+                ids = ids.filter { $0.namespace != Namespaces.Message.Cloud }
+                if ids.isEmpty {
+                    return
+                }
+            }
+        }
         _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: ids, manualAddMessageThreadStatsDifference: { id, add, remove in
             self.addMessageThreadStatsDifference(threadKey: id, remove: remove, addedMessagePeer: nil, addedMessageId: nil, isOutgoing: false)
         })
@@ -381,8 +406,8 @@ extension ReplayContext {
         // here, instead of it; it stores this edit in its place (Postbox's record of recent edits,
         // `fetchedMessagesWithRecentEdits`; owner decision 2026-10-25).
         transaction.recordMessageEdit(message)
-        // NepGram: the text the message had before this edit, kept while the history toggle is on (a replay of the
-        // same edit records nothing: `record` drops a repeat of the newest entry).
+        // NepGram: the text the message had before this edit, always kept (a replay of the same edit records
+        // nothing: `record` drops a repeat of the newest entry).
         if let previousText, previousText != message.text {
             NepGramEditHistory.record(messageId: id, previousText: previousText, date: Int32(Date().timeIntervalSince1970))
         }
