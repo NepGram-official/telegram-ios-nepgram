@@ -66,6 +66,9 @@ def locate_bazel(base_path, cache_host_or_path, cache_dir):
         arch = 'darwin-arm64'
     else:
         arch = 'darwin-x86_64'
+    # versions.json pins the SHA256 of the darwin-arm64 release; darwin-x86_64 is a different file with its
+    # own published hash (checked against the GitHub release asset: 14c9bcb0…, 2026-12-23), so verify per arch.
+    expected_sha256 = getattr(versions, 'bazel_version_sha256') if arch == 'darwin-arm64' else '14c9bcb01303b38192e0e2895051c1bcf19bf89d7e416f5aeeeb48b6b624cfbf'
     bazel_name = 'bazel-{version}-{arch}'.format(version=versions.bazel_version, arch=arch)
     bazel_path = '{}/build-input/{}'.format(base_path, bazel_name)
 
@@ -73,7 +76,7 @@ def locate_bazel(base_path, cache_host_or_path, cache_dir):
     resolved_cache_path = resolve_cache_path(cache_host_or_path, cache_dir)
 
     if not os.path.isfile(bazel_path):
-        if resolved_cache_host is not None and versions.bazel_version_sha256 is not None:
+        if resolved_cache_host is not None and expected_sha256 is not None:
             http_cache_host = transform_cache_host_into_http(resolved_cache_host)
 
             with tempfile.NamedTemporaryFile(delete=True) as temp_output_file:
@@ -82,25 +85,25 @@ def locate_bazel(base_path, cache_host_or_path, cache_dir):
                     '-L',
                     '{cache_host}/cache/cas/{hash}'.format(
                         cache_host=http_cache_host,
-                        hash=versions.bazel_version_sha256
+                        hash=expected_sha256
                     ),
                     '--output',
                     temp_output_file.name
                 ], check_result=False)
                 test_sha256 = calculate_sha256(temp_output_file.name)
-                if test_sha256 == versions.bazel_version_sha256:
+                if test_sha256 == expected_sha256:
                     shutil.copyfile(temp_output_file.name, bazel_path)
         elif resolved_cache_path is not None:
-            (cache_cas_id, cache_cas_name_value) = cache_cas_name(versions.bazel_version_sha256)
+            (cache_cas_id, cache_cas_name_value) = cache_cas_name(expected_sha256)
             cached_path = '{}/cas/{}/{}'.format(resolved_cache_path, cache_cas_id, cache_cas_name_value)
             if os.path.isfile(cached_path):
                 shutil.copyfile(cached_path, bazel_path)
 
 
-    if os.path.isfile(bazel_path) and versions.bazel_version_sha256 is not None:
+    if os.path.isfile(bazel_path) and expected_sha256 is not None:
         test_sha256 = calculate_sha256(bazel_path)
-        if test_sha256 != versions.bazel_version_sha256:
-            print(f"Bazel at {bazel_path} does not match SHA256 {versions.bazel_version_sha256}, removing")
+        if test_sha256 != expected_sha256:
+            print(f"Bazel at {bazel_path} does not match SHA256 {expected_sha256}, removing")
             os.remove(bazel_path)
 
 
@@ -140,12 +143,12 @@ def locate_bazel(base_path, cache_host_or_path, cache_dir):
                     continue
 
                 test_sha256 = calculate_sha256(bazel_path)
-                if versions.bazel_version_sha256 is None or test_sha256 == versions.bazel_version_sha256:
+                if expected_sha256 is None or test_sha256 == expected_sha256:
                     download_error = None
                     break
 
                 download_error = "SHA256 mismatch: got {}, expected {} from {}".format(
-                    test_sha256, versions.bazel_version_sha256, url)
+                    test_sha256, expected_sha256, url)
                 print(f"Bazel download failed verification: {download_error}, removing")
                 os.remove(bazel_path)
 
@@ -162,9 +165,9 @@ def locate_bazel(base_path, cache_host_or_path, cache_dir):
                 )
             )
 
-        if resolved_cache_host is not None and versions.bazel_version_sha256 is not None:
+        if resolved_cache_host is not None and expected_sha256 is not None:
             http_cache_host = transform_cache_host_into_http(resolved_cache_host)
-            print(f"Uploading bazel@{versions.bazel_version_sha256} to bazel-remote")
+            print(f"Uploading bazel@{expected_sha256} to bazel-remote")
             call_executable([
                 'curl',
                 '-X',
@@ -173,11 +176,11 @@ def locate_bazel(base_path, cache_host_or_path, cache_dir):
                 bazel_path,
                 '{cache_host}/cache/cas/{hash}'.format(
                     cache_host=http_cache_host,
-                    hash=versions.bazel_version_sha256
+                    hash=expected_sha256
                 )
             ], check_result=False)
         elif resolved_cache_path is not None:
-            (cache_cas_id, cache_cas_name_value) = cache_cas_name(versions.bazel_version_sha256)
+            (cache_cas_id, cache_cas_name_value) = cache_cas_name(expected_sha256)
             cached_path = '{}/cas/{}/{}'.format(resolved_cache_path, cache_cas_id, cache_cas_name_value)
             os.makedirs(os.path.dirname(cached_path), exist_ok=True)
             shutil.copyfile(bazel_path, cached_path)
