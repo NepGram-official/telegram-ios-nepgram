@@ -12,8 +12,8 @@ permissions:
 
 jobs:
   build:
-    # Use macos-26-intel (Xcode 26.6); xcode-27 images cancel after 15 min without running steps.
-    runs-on: macos-26-intel
+    # The xcode-27 image carries Xcode 27.1 (default), the version versions.json pins; macos-13 is retired.
+    runs-on: xcode-27
 
     steps:
       - uses: actions/checkout@v2
@@ -22,7 +22,7 @@ jobs:
           fetch-depth: '0'
 
       - name: Free disk space
-        run: |-
+        run: |
           set -x
           # The image ships ~14 GB free; a release Bazel build needs more. Drop what the build never touches
           # (Xcode 27.1, selected below, stays).
@@ -33,20 +33,19 @@ jobs:
           df -h /
 
       - name: Set active Xcode path
-        run: |-
-          # NepGram: try Xcode path; on macos-26-intel the app may differ, guard with || true
-          XCODE_VER=$(cat versions.json | python3 -c 'import json,sys;o=json.load(sys.stdin);print(o.get("xcode","26.6"));')
-          sudo xcode-select -s /Applications/Xcode_$XCODE_VER.app/Contents/Developer 2>/dev/null || true
+        run: |
+          XCODE_VERSION=$(cat versions.json | python3 -c 'import json,sys;obj=json.load(sys.stdin);print(obj["xcode"]);')
+          sudo xcode-select -s /Applications/Xcode_$XCODE_VERSION.app/Contents/Developer
 
       - name: Create canonical source directory
-        run: |-
+        run: |
           set -x
           sudo mkdir -p /Users/Shared
           cp -R $GITHUB_WORKSPACE /Users/Shared/
           mv /Users/Shared/$(basename $GITHUB_WORKSPACE) /Users/Shared/telegram-ios
 
       - name: Build the App
-        run: |-
+        run: |
           set -x
 
           # source code paths are included in the final binary, so we need to make them stable across builds
@@ -70,7 +69,6 @@ jobs:
           python3 -u build-system/Make/Make.py \
             --bazelUserRoot="$BAZEL_USER_ROOT" \
             build \
-            --overrideXcodeVersion \
             --configurationPath="build-system/appstore-configuration.json" \
             --codesigningInformationPath=build-system/fake-codesigning \
             --configuration=release_arm64 \
@@ -109,7 +107,7 @@ jobs:
           prerelease: false
 
       - name: Upload Release IPA
-        id: upload-release-ipa
+        id: upload-release-ipa 
         uses: actions/upload-release-asset@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -120,7 +118,7 @@ jobs:
           asset_content_type: application/zip
 
       - name: Upload Release DSYM
-        id: upload-release-dsym
+        id: upload-release-dsym 
         uses: actions/upload-release-asset@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
