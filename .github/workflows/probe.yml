@@ -1,0 +1,21 @@
+name: ProbeXcode
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-26, macos-15, xcode-27, macos-26-xlarge]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 14
+    steps:
+      - name: Show Xcode
+        run: |
+          set -x
+          echo "LABEL=${{ matrix.os }}"
+          sw_vers
+          xcodebuild -version || true
+          ls -d /Applications/Xcode*.app 2>/dev/null || true
