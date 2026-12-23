@@ -2,6 +2,9 @@ http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_
 
 http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
 
+# Host-arch-aware download (arm64 GitHub runners vs x86_64 macos-*-intel runners / local VMs).
+arch_http_archive = use_repo_rule("//build-system/bazel_repo:arch_http_archive.bzl", "arch_http_archive")
+
 _WASI_SDK_BUILD = """
 exports_files(["bin/clang++"])
 filegroup(
@@ -11,21 +14,40 @@ filegroup(
 )
 """
 
-http_archive(
+arch_http_archive(
     name = "wasi_sdk_macos",
-    urls = ["https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/wasi-sdk-33.0-arm64-macos.tar.gz"],
-    sha256 = "85c997a2665ead91673b5bb88b7d0df3fc8900df3bfa244f720d478187bbdc78",
-    strip_prefix = "wasi-sdk-33.0-arm64-macos",
+    urls = {
+        "arm64": "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/wasi-sdk-33.0-arm64-macos.tar.gz",
+        "x86_64": "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/wasi-sdk-33.0-x86_64-macos.tar.gz",
+    },
+    sha256s = {
+        "arm64": "85c997a2665ead91673b5bb88b7d0df3fc8900df3bfa244f720d478187bbdc78",
+        "x86_64": "18f3f201ba9734e6a4455b0b6410690395a55e9ffa9f6f5066f66083a94b93b3",
+    },
+    strip_prefixs = {
+        "arm64": "wasi-sdk-33.0-arm64-macos",
+        "x86_64": "wasi-sdk-33.0-x86_64-macos",
+    },
     build_file_content = _WASI_SDK_BUILD,
 )
 
 # The Lean 4 release that compiles the sync core (submodules/TelegramCore/SyncCore) and its standard library to C.
 # Its version must match the vendored runtime's (third-party/lean-runtime/VENDOR.md).
-http_archive(
+# Host-arch-aware: an x86_64 runner gets darwin (x86_64), an arm64 runner gets darwin_aarch64.
+arch_http_archive(
     name = "lean_toolchain",
-    urls = ["https://github.com/leanprover/lean4/releases/download/v4.34.1/lean-4.34.1-darwin_aarch64.tar.zst"],
-    sha256 = "65f22a4f047738ec742667b3247e836a86ebf06eabc12655c3dee00637e37866",
-    strip_prefix = "lean-4.34.1-darwin_aarch64",
+    urls = {
+        "arm64": "https://github.com/leanprover/lean4/releases/download/v4.34.1/lean-4.34.1-darwin_aarch64.tar.zst",
+        "x86_64": "https://github.com/leanprover/lean4/releases/download/v4.34.1/lean-4.34.1-darwin.tar.zst",
+    },
+    sha256s = {
+        "arm64": "65f22a4f047738ec742667b3247e836a86ebf06eabc12655c3dee00637e37866",
+        "x86_64": "c2fee70250444e46c1106a27bddfef948d1e563eef431eaac05bb946b2f73d3a",
+    },
+    strip_prefixs = {
+        "arm64": "lean-4.34.1-darwin_aarch64",
+        "x86_64": "lean-4.34.1-darwin",
+    },
     build_file = "//build-system/lean:lean_toolchain.BUILD",
 )
 
