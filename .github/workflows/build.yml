@@ -12,14 +12,16 @@ permissions:
 
 jobs:
   build:
-    # Race every standard hosted macOS label at once: queued jobs are cancelled after ~15 minutes without a
-    # runner, and only macos-26-intel / xcode-27 have ever handed us a machine. Whichever label gets a runner
-    # first builds and releases; the rest cancel harmlessly (fail-fast: false). The build steps are identical
-    # for Xcode 26.6 and 27.1 (--overrideXcodeVersion + the compiled-out iOS 27-only calls).
+    # Race every standard hosted macOS label GitHub offers public repos (docs: macos-15-intel, macos-26-intel,
+    # macos-latest, macos-15, macos-26, xcode-27 — free and unlimited; larger runners like *-xlarge need a paid
+    # Team plan and only stall the cycle). macOS capacity is scarce: queued jobs are reaped after ~15-30 min with
+    # "not acquired by Runner of type hosted", so whichever label gets a machine first builds and releases, the
+    # rest cancel harmlessly (fail-fast: false). Steps are identical for Xcode 16/26/27: --overrideXcodeVersion
+    # accepts whatever xcode-select reports and the iOS 27-only SDK calls are compiled out.
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26-intel, xcode-27, macos-26, macos-15, macos-latest, macos-26-xlarge]
+        os: [macos-26-intel, macos-15-intel, xcode-27, macos-26, macos-15, macos-latest]
     runs-on: ${{ matrix.os }}
 
     steps:
