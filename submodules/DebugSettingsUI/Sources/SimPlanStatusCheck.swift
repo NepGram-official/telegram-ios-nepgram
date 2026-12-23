@@ -74,106 +74,19 @@ private func errorDescription(_ error: Error) -> String {
 }
 
 @available(iOS 27.0, *)
-private func authorizationName(_ value: CTCellularPlanStatusAuthorization) -> String {
-    switch value {
-    case .notAuthorized:
-        return "notAuthorized"
-    case .authorized:
-        return "authorized"
-    case .restricted:
-        return "restricted"
-    case .notSupported:
-        return "notSupported"
-    @unknown default:
-        return "unknown (\(value.rawValue))"
-    }
-}
-
-@available(iOS 27.0, *)
 @MainActor
 private func runSimPlanStatusCheck(phoneNumber: String) async -> SimPlanStatusCheckReport {
-    let clock = ContinuousClock()
-    var steps: [String] = []
-    func milliseconds(since start: ContinuousClock.Instant) -> Int {
-        let elapsed = clock.now - start
-        return Int(elapsed.components.seconds * 1000 + elapsed.components.attoseconds / 1_000_000_000_000_000)
-    }
-
-    var authorization: CTCellularPlanStatusAuthorization?
-    var failure: String?
-
-    var start = clock.now
-    do {
-        let value = try await CTCellularPlanStatus.authorizationStatus(forPhoneNumber: phoneNumber)
-        authorization = value
-        steps.append("Status: \(authorizationName(value)) (\(milliseconds(since: start)) ms)")
-    } catch let error {
-        failure = errorDescription(error)
-        steps.append("Status: error \(errorDescription(error))")
-    }
-
-    if authorization == .notAuthorized {
-        start = clock.now
-        do {
-            let value = try await CTCellularPlanStatus.requestAuthorization(forPhoneNumber: phoneNumber)
-            authorization = value
-            steps.append("Request: \(authorizationName(value)) (\(milliseconds(since: start)) ms)")
-        } catch let error {
-            failure = errorDescription(error)
-            steps.append("Request: error \(errorDescription(error))")
-        }
-    }
-
-    var hint: (CTCellularPlanStatusAvailability, CTCellularPlanStatusAvailabilityConfidence)?
-    if authorization == .authorized {
-        start = clock.now
-        do {
-            let value = try await CTCellularPlanStatus.hint(forPhoneNumber: phoneNumber)
-            hint = value
-            let availability = value.0 == .available ? "available" : "unavailable"
-            let confidence = value.1 == .high ? "high" : "low"
-            steps.append("Hint: \(availability), \(confidence) confidence (\(milliseconds(since: start)) ms)")
-        } catch let error {
-            failure = errorDescription(error)
-            steps.append("Hint: error \(errorDescription(error))")
-        }
-    }
-
-    let verdict: String
-    if let hint {
-        switch (hint.0, hint.1) {
-        case (.available, .high):
-            verdict = "PASS: iOS reports an active plan for this number on this iPhone."
-        case (.available, _):
-            verdict = "LIKELY: iOS reports a plan for this number on this iPhone, with low confidence."
-        case (_, .high):
-            verdict = "FAIL: iOS reports no active plan for this number on this iPhone."
-        default:
-            verdict = "UNKNOWN: iOS can't tell whether this number's plan is active (low confidence)."
-        }
-    } else if let failure, authorization != .restricted, authorization != .notSupported {
-        verdict = "ERROR: \(failure)"
-    } else {
-        switch authorization {
-        case .restricted?:
-            verdict = "NOT OFFERED: iOS doesn't offer this check for this number."
-        case .notSupported?:
-            verdict = "NO MATCH: iOS couldn't match this number to a plan on this iPhone."
-        case .notAuthorized?:
-            verdict = "DENIED: permission to check this number was not given."
-        default:
-            verdict = "ERROR: no result."
-        }
-    }
-
-    let details = [
-        "Number: \(maskedPhoneNumber(phoneNumber))"
-    ] + steps + [
-        "Lines: \(cellularLinesDescription())",
-        "Device: \(deviceModelIdentifier()), iOS \(UIDevice.current.systemVersion)",
-        "Time: \(ISO8601DateFormatter().string(from: Date()))"
-    ]
-    return SimPlanStatusCheckReport(verdict: verdict, details: details)
+    // NepGram: `CTCellularPlanStatus` is an iOS 27 API and this build is compiled with the Xcode 26.6 SDK, which
+    // does not declare it, so the check itself is left out; the screen still opens and says what is missing.
+    return SimPlanStatusCheckReport(
+        verdict: "UNAVAILABLE: this build's SDK has no CTCellularPlanStatus (an iOS 27 API).",
+        details: [
+            "Number: \(maskedPhoneNumber(phoneNumber))",
+            "Lines: \(cellularLinesDescription())",
+            "Device: \(deviceModelIdentifier()), iOS \(UIDevice.current.systemVersion)",
+            "Time: \(ISO8601DateFormatter().string(from: Date()))"
+        ]
+    )
 }
 
 private func presentSimPlanStatusResult(context: AccountContext, phoneNumber: String, report: SimPlanStatusCheckReport, present: @escaping (ViewController) -> Void) {
