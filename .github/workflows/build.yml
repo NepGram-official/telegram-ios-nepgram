@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26-intel, xcode-27, macos-26, macos-15, macos-latest]
+        os: [macos-26-intel, xcode-27, macos-26, macos-15, macos-latest, macos-26-xlarge]
     runs-on: ${{ matrix.os }}
 
     steps:

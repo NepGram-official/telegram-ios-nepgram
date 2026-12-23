@@ -3,19 +3,23 @@ name: ProbeXcode
 on:
   workflow_dispatch:
 
+# Diagnostics only: which labels still hand out a runner at all, and does a plain Linux job start
+# (that separates an account-level block from a macOS capacity crunch). timeout-minutes counts the
+# queue wait too, so it is generous on purpose.
 jobs:
   probe:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, macos-26, macos-15, xcode-27, macos-26-xlarge]
+        os: [ubuntu-latest, macos-26-xlarge, macos-14]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 14
+    timeout-minutes: 40
     steps:
-      - name: Show Xcode
+      - name: Show environment
         run: |
           set -x
           echo "LABEL=${{ matrix.os }}"
-          sw_vers
+          sw_vers || true
           xcodebuild -version || true
           ls -d /Applications/Xcode*.app 2>/dev/null || true
+          df -h /
