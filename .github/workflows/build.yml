@@ -12,10 +12,15 @@ permissions:
 
 jobs:
   build:
-    # Only this label gets a runner: xcode-27 / macos-26 / macos-15 / macos-latest all sit in the queue and are
-    # cancelled after ~15 minutes without ever running a step. The image carries Xcode 26.6, so the build passes
-    # --overrideXcodeVersion (versions.json pins 27.1) and the iOS 27-only SDK calls are compiled out.
-    runs-on: macos-26-intel
+    # Race every standard hosted macOS label at once: queued jobs are cancelled after ~15 minutes without a
+    # runner, and only macos-26-intel / xcode-27 have ever handed us a machine. Whichever label gets a runner
+    # first builds and releases; the rest cancel harmlessly (fail-fast: false). The build steps are identical
+    # for Xcode 26.6 and 27.1 (--overrideXcodeVersion + the compiled-out iOS 27-only calls).
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, xcode-27, macos-26, macos-15, macos-latest]
+    runs-on: ${{ matrix.os }}
 
     steps:
       - uses: actions/checkout@v2
@@ -26,12 +31,10 @@ jobs:
       - name: Free disk space
         run: |
           set -x
-          # The image ships ~14 GB free; a release Bazel build needs more. Drop what the build never touches
-          # (the selected Xcode, 26.6, below, stays).
+          # The image ships little free; a release Bazel build needs a lot. Drop what the build never touches.
           sudo rm -rf "$HOME/Library/Android/sdk"
           sudo rm -rf /Applications/Google_Chrome.app /Applications/Google_Chrome_for_testing.app "/Applications/Microsoft Edge.app" /Applications/Firefox.app
-          # Old Xcode copies (~7 GB each) and simulator runtimes are dead weight for a device build.
-          sudo rm -rf /Applications/Xcode_26.0.app /Applications/Xcode_26.0.1.app /Applications/Xcode_26.1.app /Applications/Xcode_26.1.1.app /Applications/Xcode_26.2.app /Applications/Xcode_26.2.0.app /Applications/Xcode_26.3.app /Applications/Xcode_26.3.0.app /Applications/Xcode_26.4.app /Applications/Xcode_26.4.1.app /Applications/Xcode_26.5.app /Applications/Xcode_26.5.0.app
+          # Simulator runtimes are dead weight for a device build.
           sudo rm -rf /Library/Developer/CoreSimulator/Profiles/Runtimes
           df -h /
 
@@ -46,6 +49,22 @@ jobs:
             sudo xcode-select -p
           fi
           xcodebuild -version
+          # Prune every other Xcode copy (~7 GB each, the images carry up to ten) while keeping exactly the
+          # active one, matched by realpath so a symlinked Xcode.app never takes the selected copy with it.
+          ACTIVE=$(python3 -c "import os,sys;print(os.path.realpath(sys.argv[1]))" "$(xcode-select -p | sed 's|/Contents/Developer$||')")
+          case "$ACTIVE" in
+            /Applications/*)
+              for d in /Applications/Xcode*.app; do
+                [ -e "$d" ] || continue
+                R=$(python3 -c "import os,sys;print(os.path.realpath(sys.argv[1]))" "$d")
+                if [ "$R" != "$ACTIVE" ]; then sudo rm -rf "$d"; fi
+              done
+              ;;
+            *)
+              echo "active developer dir $ACTIVE is outside /Applications, skipping Xcode cleanup"
+              ;;
+          esac
+          df -h /
 
       - name: Create canonical source directory
         run: |
