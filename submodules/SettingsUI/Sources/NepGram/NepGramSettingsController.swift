@@ -2,7 +2,6 @@ import Foundation
 import UIKit
 import Display
 import SwiftSignalKit
-import Postbox
 import TelegramCore
 import TelegramPresentationData
 import TelegramStringFormatting
@@ -249,7 +248,7 @@ public func nepGramSettingsController(context: AccountContext) -> ViewController
 // История правок вынесена из настроек: открывается долгим нажатием на сообщение → «Посмотреть список изменений».
 
 /// Список прежних текстов одного сообщения (или всех, если `messageId` не задан).
-public func nepGramEditHistoryController(context: AccountContext, peerId: PeerId? = nil, messageId: Int32? = nil) -> ViewController {
+public func nepGramEditHistoryController(context: AccountContext, peerId: Int64? = nil, messageId: Int32? = nil) -> ViewController {
     let arguments = NepGramSettingsControllerArguments(update: { _, _ in })
 
     let signal = context.sharedContext.presentationData
@@ -260,7 +259,7 @@ public func nepGramEditHistoryController(context: AccountContext, peerId: PeerId
         var entries: [NepGramSettingsControllerEntry] = []
         entries.append(.header(presentationData.theme, "Список изменений"))
         let stored = NepGramEditHistory.entries.filter { entry in
-            if let peerId, entry.peerId != peerId.toInt64() {
+            if let peerId, entry.peerId != peerId {
                 return false
             }
             if let messageId, entry.messageId != messageId {

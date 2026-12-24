@@ -1483,7 +1483,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                             guard let navigationController = controllerInteraction.navigationController() else {
                                 return
                             }
-                            let historyController = nepGramEditHistoryController(context: context, peerId: message.id.peerId, messageId: message.id.id)
+                            let historyController = nepGramEditHistoryController(context: context, peerId: message.id.peerId.toInt64(), messageId: message.id.id)
                             navigationController.pushViewController(historyController, animated: true)
                         })
                     })))
