@@ -72,11 +72,6 @@ class BazelCommandLine:
             # crashes.
             '--features=swift.use_global_module_cache',
 
-            # Xcode 26.6 swift-frontend crashes ("Invalid SIL provided to OSSACompleteLifetime")
-            # on the upstream ShareScreen.swift giant initializer; the compiler itself suggests
-            # this flag to disable the check that turns the false-positive into a fatal error.
-            '--swiftcopt=-disable-sil-ownership-verifier',
-
             # https://docs.bazel.build/versions/master/command-line-reference.html
             # Print the subcommand details in case of failure.
             '--verbose_failures',
