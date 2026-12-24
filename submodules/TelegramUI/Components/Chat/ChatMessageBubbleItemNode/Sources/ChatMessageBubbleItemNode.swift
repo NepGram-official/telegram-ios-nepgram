@@ -8415,7 +8415,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                 self.nepGramDeletedMarkNode = node
             }
             let superview = self.mainContextSourceNode.contentNode
-            if node.supernode !== superview || superview.subnodes.last !== node {
+            if node.supernode !== superview || superview.subnodes?.last !== node {
                 superview.addSubnode(node)
             }
             let side: CGFloat = 16.0
