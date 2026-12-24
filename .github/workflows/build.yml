@@ -68,6 +68,14 @@ jobs:
           esac
           df -h /
 
+      - name: Ensure Metal toolchain
+        run: |
+          set -x
+          # Some hosted images ship Xcode without the Metal component: QrStudioShaders.air then dies with
+          # "cannot execute tool 'metal' due to missing Metal Toolchain". No-op when it is already installed.
+          xcodebuild -downloadComponent MetalToolchain
+          df -h /
+
       - name: Create canonical source directory
         run: |
           set -x
