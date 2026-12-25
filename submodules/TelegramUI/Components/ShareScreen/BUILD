@@ -10,11 +10,6 @@ swift_library(
     ]),
     copts = [
         "-warnings-as-errors",
-        # Xcode 26.6 swift-frontend crashes ("Invalid SIL provided to OSSACompleteLifetime")
-        # compiling the giant ShareScreen init; the compiler itself suggests this flag to
-        # disable the check that turns a verifier false-positive into a fatal error.
-        "-Xfrontend",
-        "-disable-sil-ownership-verifier",
     ],
     deps = [
         "//submodules/AsyncDisplayKit",
