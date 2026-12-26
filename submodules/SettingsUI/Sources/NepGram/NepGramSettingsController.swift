@@ -13,6 +13,9 @@ import AccountContext
 /// account-level settings round-trip.
 public enum NepGramToggle: String, CaseIterable {
     case ghostMode = "nepgram.ghostMode"
+    case ghostShowOnline = "nepgram.ghostShowOnline"
+    case ghostSendRead = "nepgram.ghostSendRead"
+    case ghostAskStories = "nepgram.ghostAskStories"
     case hideOnline = "nepgram.hideOnline"
     case antiDelete = "nepgram.antiDelete"
     case badges = "nepgram.badges"
@@ -26,6 +29,12 @@ public enum NepGramToggle: String, CaseIterable {
         switch self {
         case .ghostMode:
             return "Режим призрака"
+        case .ghostShowOnline:
+            return "Показывать «В сети»"
+        case .ghostSendRead:
+            return "Читать сообщения"
+        case .ghostAskStories:
+            return "Спрашивать просмотр историй"
         case .hideOnline:
             return "Скрыть «в сети»"
         case .antiDelete:
@@ -49,6 +58,8 @@ public enum NepGramToggle: String, CaseIterable {
     public var iconName: String? {
         switch self {
         case .ghostMode:
+            return "NepGram/GhostMode"
+        case .ghostShowOnline, .ghostSendRead, .ghostAskStories:
             return "NepGram/GhostMode"
         case .hideOnline:
             return "NepGram/HideOnline"
@@ -224,7 +235,7 @@ private func nepGramSettingsEntries(presentationData: PresentationData, settings
 
     // «Режим призрака» — privacy and anti-delete (AyuGram's ghost/spy sections merged).
     entries.append(.header(presentationData.theme, "Режим призрака"))
-    for toggle in [NepGramToggle.ghostMode, .hideOnline, .antiDelete] {
+    for toggle in [NepGramToggle.ghostMode, .ghostShowOnline, .ghostSendRead, .ghostAskStories, .hideOnline, .antiDelete] {
         entries.append(.toggle(presentationData.theme, toggle, settings[toggle] ?? toggle.defaultValue, index))
         index += 1
     }
@@ -323,7 +334,7 @@ public func nepGramSettingsController(context: AccountContext) -> ViewController
         updatedSettings[toggle] = value
         currentSettings = updatedSettings
         settingsPromise.set(updatedSettings)
-        if toggle == .ghostMode || toggle == .hideOnline {
+        if toggle == .ghostMode || toggle == .hideOnline || toggle == .ghostShowOnline || toggle == .ghostSendRead || toggle == .ghostAskStories {
             applyNepGramPresencePrivacy(context: context)
         }
         if toggle == .snow {

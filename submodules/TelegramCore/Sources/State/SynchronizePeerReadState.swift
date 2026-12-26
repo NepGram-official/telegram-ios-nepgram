@@ -282,6 +282,11 @@ private func validatePeerReadState(network: Network, postbox: Postbox, stateMana
 }
 
 private func pushPeerReadState(network: Network, postbox: Postbox, stateManager: AccountStateManager, peerId: PeerId, readState: PeerReadState) -> Signal<PeerReadState, PeerReadStateValidationError> {
+    // NepGram ghost: keep the read receipt to ourselves — the chat is marked read locally, but the server is
+    // never told, so the sender keeps a single checkmark (no "read" tick).
+    if NepGramFeatures.suppressReadReceipts {
+        return .single(readState)
+    }
     if peerId.namespace == Namespaces.Peer.SecretChat {
         // Decide whether a request is needed before looking the peer up: inputSecretChat fails
         // with .retry when the peer is not a TelegramSecretChat, which would respin an operation

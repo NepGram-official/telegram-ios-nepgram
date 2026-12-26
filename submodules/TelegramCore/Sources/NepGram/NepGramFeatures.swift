@@ -21,6 +21,40 @@ public enum NepGramFeatures {
         return bool(forKey: "nepgram.ghostMode")
     }
 
+    // MARK: - Ghost refinements (the "Режим призрака" sub-toggles)
+
+    /// When on, the ghost still shows "online" (an exception the user can grant). Off by default, so the
+    /// ghost actually looks offline the moment the mode is enabled.
+    public static var ghostShowOnline: Bool {
+        return bool(forKey: "nepgram.ghostShowOnline")
+    }
+
+    /// When on, the ghost still sends read receipts (the second checkmark). Off by default, so messages the
+    /// ghost opens never get marked read to the sender.
+    public static var ghostSendRead: Bool {
+        return bool(forKey: "nepgram.ghostSendRead")
+    }
+
+    /// When on, opening a story while in ghost mode asks first (AyuGram's "Спрашивать просмотр историй").
+    public static var ghostAskStories: Bool {
+        return bool(forKey: "nepgram.ghostAskStories")
+    }
+
+    /// Hide the account's "online" presence (used by the presence manager).
+    public static var suppressOnline: Bool {
+        return ghostMode && !ghostShowOnline
+    }
+
+    /// Do not push read receipts to the server — the sender keeps a single checkmark (used by read-state sync).
+    public static var suppressReadReceipts: Bool {
+        return ghostMode && !ghostSendRead
+    }
+
+    /// A purely cosmetic, client-side Telegram Premium badge (the server still enforces real premium limits).
+    public static var localPremium: Bool {
+        return bool(forKey: "nepgram.localPremium")
+    }
+
     private static func bool(forKey key: String) -> Bool {
         let defaults = UserDefaults.standard
         if defaults.object(forKey: key) == nil {

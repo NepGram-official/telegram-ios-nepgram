@@ -138,6 +138,11 @@ private func syncCorePeerReadPush(postbox: Postbox, network: Network, peerId: Pe
         guard peerKeepsReadState(peer), let (namespace, readState) = local else {
             return .single(.pushed(content: SyncCoreReadStateAnswerBox(.nothing)))
         }
+        // NepGram ghost: the chat is read locally, but the read receipt is never pushed — the sender keeps one
+        // checkmark. Terminates the operation without a network request.
+        if NepGramFeatures.suppressReadReceipts {
+            return .single(.pushed(content: SyncCoreReadStateAnswerBox(.nothing)))
+        }
         let pushed = SyncCoreReadStateAnswerBox(.pushed(namespace: namespace, state: readState))
         let sent: Signal<Void, SyncCoreRequestError>
         if peerId.namespace == Namespaces.Peer.SecretChat {

@@ -312,7 +312,12 @@ public final class AccountContextImpl: AccountContext {
     private var audioTranscriptionTrialDisposable: Disposable?
     public private(set) var audioTranscriptionTrial: AudioTranscription.TrialState
     
-    public private(set) var isPremium: Bool
+    private var _isPremium: Bool
+    /// NepGram: a local Premium flag is folded in here so a "Premium" account looks Premium to the client-side
+    /// checks. Real server-side Premium limits still apply — this is a cosmetic, client-only unlock.
+    public var isPremium: Bool {
+        return self._isPremium || NepGramFeatures.localPremium
+    }
     
     private var isFrozenDisposable: Disposable?
     public private(set) var isFrozen: Bool
@@ -332,7 +337,7 @@ public final class AccountContextImpl: AccountContext {
         self.userLimits = premium?.userLimits ?? EngineConfiguration.UserLimits(UserLimitsConfiguration.defaultValue)
         self.peerNameColors = PeerNameColors.with(availableReplyColors: availableReplyColors, availableProfileColors: availableProfileColors)
         self.audioTranscriptionTrial = AudioTranscription.TrialState.defaultValue
-        self.isPremium = premium?.isPremium ?? false
+        self._isPremium = premium?.isPremium ?? false
         self.isFrozen = false
         
         self.downloadedMediaStoreManager = DownloadedMediaStoreManagerImpl(postbox: account.postbox, accountManager: sharedContext.accountManager)
@@ -622,7 +627,7 @@ public final class AccountContextImpl: AccountContext {
             guard let self = self else {
                 return
             }
-            self.isPremium = isPremium
+            self._isPremium = isPremium
             self.userLimits = userLimits
         })
         
