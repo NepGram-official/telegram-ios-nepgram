@@ -167,8 +167,20 @@ jobs:
           fi
           ls -la "$OUTPUT_PATH"
 
+      # The release steps below run on GITHUB_TOKEN, which this repo's "read" default can leave
+      # without write access ("Resource not accessible by integration" killed a finished build at
+      # Create Release). The artifact upload uses the runner's own token, so the IPA always reaches
+      # the monitor even when the release cannot be created; runner_guard prefers this artifact.
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NepGram-ipa
+          path: /Users/Shared/telegram-ios/build/artifacts/NepGram.ipa
+          if-no-files-found: error
+
       - name: Create Release
         id: create_release
+        continue-on-error: true
         uses: actions/create-release@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -182,6 +194,7 @@ jobs:
 
       - name: Upload Release IPA
         id: upload-release-ipa
+        continue-on-error: true
         uses: actions/upload-release-asset@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -193,6 +206,7 @@ jobs:
 
       - name: Upload Release DSYM
         id: upload-release-dsym
+        continue-on-error: true
         uses: actions/upload-release-asset@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
