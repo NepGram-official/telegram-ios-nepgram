@@ -2572,7 +2572,18 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 }
             }, nil)
             var attributes: [MessageAttribute] = []
-            let entities = generateTextEntities(text, enabledTypes: .all)
+            var entities = generateTextEntities(text, enabledTypes: .all)
+            // NepGram: "Писать жирным/курсивом" — every outgoing message is wrapped in the chosen style.
+            let nepgramLength = (text as NSString).length
+            if nepgramLength > 0 {
+                let nepgramFullRange = 0..<nepgramLength
+                if NepGramToggle.read(.autoBold) {
+                    entities.append(MessageTextEntity(range: nepgramFullRange, type: .Bold))
+                }
+                if NepGramToggle.read(.autoItalic) {
+                    entities.append(MessageTextEntity(range: nepgramFullRange, type: .Italic))
+                }
+            }
             if !entities.isEmpty {
                 attributes.append(TextEntitiesMessageAttribute(entities: entities))
             }
@@ -7759,6 +7770,33 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         }
     }
 
+    /// NepGram: pins the snowfall to this chat's wallpaper (so it falls under the message bubbles) and only in
+    /// personal chats / groups — broadcast channels and the bot's own screens stay clean.
+    private func nepGramSyncSnow() {
+        let isSnowChat: Bool
+        if let peer = self.presentationInterfaceState.renderedPeer?.peer {
+            if peer is TelegramUser || peer is TelegramGroup {
+                isSnowChat = true
+            } else if let channel = peer as? TelegramChannel {
+                // Supergroups are `group` kind — they get the snow; broadcast channels do not.
+                if case .group = channel.info {
+                    isSnowChat = true
+                } else {
+                    isSnowChat = false
+                }
+            } else {
+                isSnowChat = false
+            }
+        } else {
+            isSnowChat = false
+        }
+        if isSnowChat {
+            NepGramSnowOverlay.shared.attach(behind: self.chatBackgroundNode.view)
+        } else {
+            NepGramSnowOverlay.shared.detach()
+        }
+    }
+
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         self.forwardSideListAppearance(.didAppear, animated: animated)
@@ -7778,6 +7816,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         self.historyReadsSuspendedWhileCovered = false
         self.updateIsOnScreen()
         self.chatDisplayNode.historyNode.areContentAnimationsEnabled = true
+
+        // NepGram: the snowfall lives on the chat wallpaper so it falls over the background but under the
+        // message bubbles (text/photos/GIFs/videos draw on top and stay readable). Only personal chats and
+        // groups get it — broadcast channels stay clean.
+        self.nepGramSyncSnow()
         
         if !self.alwaysShowSearchResultsAsList {
             self.chatDisplayNode.loadInputPanels(theme: self.presentationInterfaceState.theme, strings: self.presentationInterfaceState.strings, fontSize: self.presentationInterfaceState.fontSize)

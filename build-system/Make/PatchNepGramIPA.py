@@ -77,6 +77,19 @@ def prepare_icons():
     return icons
 
 
+def _rebrand_strings(obj):
+    """Rewrite the App Store bundle id to NepGram's own so the sideloaded build does not collide
+    with an installed official Telegram (same id => iOS refuses to install). Covers the bundle id,
+    the derived URL schemes (…refresh/…compatibility/…ton) and app-group names."""
+    if isinstance(obj, dict):
+        return {k: _rebrand_strings(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_rebrand_strings(v) for v in obj]
+    if isinstance(obj, str):
+        return obj.replace("ph.telegra.Telegraph", "com.nepgram.Telegram")
+    return obj
+
+
 def patch_plist(data, filename):
     try:
         pl = plistlib.loads(data)
@@ -96,6 +109,12 @@ def patch_plist(data, filename):
         if primary and "CFBundleIconName" in primary:
             del primary["CFBundleIconName"]
             changed = True
+    before = plistlib.dumps(pl, fmt=plistlib.FMT_BINARY)
+    pl = _rebrand_strings(pl)
+    after = plistlib.dumps(pl, fmt=plistlib.FMT_BINARY)
+    if before != after:
+        changed = True
+        data = after
     if not changed:
         return data, False
     return plistlib.dumps(pl, fmt=plistlib.FMT_BINARY), True

@@ -18,6 +18,9 @@ public enum NepGramToggle: String, CaseIterable {
     case badges = "nepgram.badges"
     case roundIcon = "nepgram.roundIcon"
     case snow = "nepgram.snow"
+    case autoBold = "nepgram.autoBold"
+    case autoItalic = "nepgram.autoItalic"
+    case localPremium = "nepgram.localPremium"
 
     public var title: String {
         switch self {
@@ -33,6 +36,12 @@ public enum NepGramToggle: String, CaseIterable {
             return "Круглая иконка"
         case .snow:
             return "Снегопад"
+        case .autoBold:
+            return "Писать жирным"
+        case .autoItalic:
+            return "Писать курсивом"
+        case .localPremium:
+            return "Локальный Telegram Premium"
         }
     }
 
@@ -51,6 +60,10 @@ public enum NepGramToggle: String, CaseIterable {
             return "NepGram/RoundIcon"
         case .snow:
             return "NepGram/Snow"
+        case .autoBold, .autoItalic:
+            return "NepGram/RoundIcon"
+        case .localPremium:
+            return "NepGram/Badges"
         }
     }
 
@@ -88,9 +101,17 @@ public enum NepGramToggle: String, CaseIterable {
 
 private final class NepGramSettingsControllerArguments {
     let update: (NepGramToggle, Bool) -> Void
+    let cycleSnowSpeed: () -> Void
+    let cycleSnowShape: () -> Void
+    let cycleSnowEmoji: () -> Void
+    let openUrl: (String) -> Void
 
-    init(update: @escaping (NepGramToggle, Bool) -> Void) {
+    init(update: @escaping (NepGramToggle, Bool) -> Void, cycleSnowSpeed: @escaping () -> Void, cycleSnowShape: @escaping () -> Void, cycleSnowEmoji: @escaping () -> Void, openUrl: @escaping (String) -> Void) {
         self.update = update
+        self.cycleSnowSpeed = cycleSnowSpeed
+        self.cycleSnowShape = cycleSnowShape
+        self.cycleSnowEmoji = cycleSnowEmoji
+        self.openUrl = openUrl
     }
 }
 
@@ -101,6 +122,7 @@ private enum NepGramSettingsSection: Int32 {
 private enum NepGramSettingsControllerEntry: ItemListNodeEntry {
     case header(PresentationTheme, String)
     case toggle(PresentationTheme, NepGramToggle, Bool, Int32)
+    case snowControl(PresentationTheme, String, String, Int32, () -> Void)
     case link(PresentationTheme, String, String, Int32)
     case historyEntry(PresentationTheme, String, String, Int32)
     case footer(PresentationTheme, String)
@@ -115,6 +137,8 @@ private enum NepGramSettingsControllerEntry: ItemListNodeEntry {
             return 0
         case let .toggle(_, _, _, index):
             return 1 + index
+        case let .snowControl(_, _, _, index, _):
+            return 300 + index
         case let .link(_, _, _, index):
             return 500 + index
         case let .historyEntry(_, _, _, index):
@@ -134,6 +158,12 @@ private enum NepGramSettingsControllerEntry: ItemListNodeEntry {
             }
         case let .toggle(lhsTheme, lhsToggle, lhsValue, lhsIndex):
             if case let .toggle(rhsTheme, rhsToggle, rhsValue, rhsIndex) = rhs, lhsTheme === rhsTheme, lhsToggle == rhsToggle, lhsValue == rhsValue, lhsIndex == rhsIndex {
+                return true
+            } else {
+                return false
+            }
+        case let .snowControl(lhsTheme, lhsTitle, lhsValue, lhsIndex, _):
+            if case let .snowControl(rhsTheme, rhsTitle, rhsValue, rhsIndex, _) = rhs, lhsTheme === rhsTheme, lhsTitle == rhsTitle, lhsValue == rhsValue, lhsIndex == rhsIndex {
                 return true
             } else {
                 return false
@@ -172,9 +202,13 @@ private enum NepGramSettingsControllerEntry: ItemListNodeEntry {
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: toggle.iconName.flatMap { UIImage(bundleImageName: $0) }, title: toggle.title, value: value, sectionId: self.section, style: .blocks, updated: { updated in
                 arguments.update(toggle, updated)
             })
+        case let .snowControl(_, title, value, _, action):
+            return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: "\(title): \(value)", kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
+                action()
+            })
         case let .link(_, title, value, _):
             return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: "\(title): \(value)", kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
-                UIPasteboard.general.string = value
+                arguments.openUrl(value)
             })
         case let .historyEntry(_, date, text, _):
             return ItemListTextItem(presentationData: presentationData, text: .plain("\(date)\n\(text)"), sectionId: self.section, style: .blocks)
@@ -184,19 +218,76 @@ private enum NepGramSettingsControllerEntry: ItemListNodeEntry {
     }
 }
 
-private func nepGramSettingsEntries(presentationData: PresentationData, settings: [NepGramToggle: Bool]) -> [NepGramSettingsControllerEntry] {
+private func nepGramSettingsEntries(presentationData: PresentationData, settings: [NepGramToggle: Bool], refresh: @escaping () -> Void) -> [NepGramSettingsControllerEntry] {
     var entries: [NepGramSettingsControllerEntry] = []
+    var index: Int32 = 0
 
-    entries.append(.header(presentationData.theme, "NepGram"))
-    for (index, toggle) in NepGramToggle.allCases.enumerated() {
-        entries.append(.toggle(presentationData.theme, toggle, settings[toggle] ?? toggle.defaultValue, Int32(index)))
+    // «Режим призрака» — privacy and anti-delete (AyuGram's ghost/spy sections merged).
+    entries.append(.header(presentationData.theme, "Режим призрака"))
+    for toggle in [NepGramToggle.ghostMode, .hideOnline, .antiDelete] {
+        entries.append(.toggle(presentationData.theme, toggle, settings[toggle] ?? toggle.defaultValue, index))
+        index += 1
     }
+
+    // «Настройка чатов» — how outgoing messages are written and what is shown.
+    entries.append(.header(presentationData.theme, "Настройка чатов"))
+    for toggle in [NepGramToggle.autoBold, .autoItalic, .localPremium] {
+        entries.append(.toggle(presentationData.theme, toggle, settings[toggle] ?? toggle.defaultValue, index))
+        index += 1
+    }
+
+    // «Снегопад» — the effect plus its controls (speed, what falls).
+    entries.append(.header(presentationData.theme, "Снегопад"))
+    entries.append(.toggle(presentationData.theme, .snow, settings[.snow] ?? NepGramToggle.snow.defaultValue, index))
+    index += 1
+    entries.append(.snowControl(presentationData.theme, "Скорость", String(format: "%.1f×", NepGramSnowOverlay.speed), index, {
+        let speeds: [Double] = [0.5, 1.0, 1.5, 2.0, 3.0]
+        let current = NepGramSnowOverlay.speed
+        let next = speeds[(speeds.firstIndex(where: { abs($0 - current) < 0.01 }).map { $0 + 1 } ?? 0) % speeds.count]
+        UserDefaults.standard.set(next, forKey: "nepgram.snowSpeed")
+        NepGramSnowOverlay.shared.reconfigure()
+        refresh()
+    }))
+    index += 1
+    let shapeTitle: String
+    switch NepGramSnowOverlay.shape {
+    case .flake: shapeTitle = "Снежинка"
+    case .emoji: shapeTitle = "Эмодзи"
+    case .photo: shapeTitle = "Фото"
+    }
+    entries.append(.snowControl(presentationData.theme, "Что падает", shapeTitle, index, {
+        let order: [NepGramSnowOverlay.Shape] = [.flake, .emoji, .photo]
+        let current = NepGramSnowOverlay.shape
+        let next = order[(order.firstIndex(of: current).map { $0 + 1 } ?? 0) % order.count]
+        UserDefaults.standard.set(next.rawValue, forKey: "nepgram.snowShape")
+        NepGramSnowOverlay.shared.reconfigure()
+        refresh()
+    }))
+    index += 1
+    entries.append(.snowControl(presentationData.theme, "Эмодзи", NepGramSnowOverlay.emoji, index, {
+        let emojis = ["❄️", "⭐", "🌙", "❤️", "🔥", "🍀", "🎈", "😊"]
+        let current = NepGramSnowOverlay.emoji
+        let next = emojis[(emojis.firstIndex(of: current).map { $0 + 1 } ?? 0) % emojis.count]
+        UserDefaults.standard.set(next, forKey: "nepgram.snowEmoji")
+        NepGramSnowOverlay.shared.reconfigure()
+        refresh()
+    }))
+    index += 1
+
+    // «Оформление» — icon and badges.
+    entries.append(.header(presentationData.theme, "Оформление"))
+    for toggle in [NepGramToggle.badges, .roundIcon] {
+        entries.append(.toggle(presentationData.theme, toggle, settings[toggle] ?? toggle.defaultValue, index))
+        index += 1
+    }
+
+    // «Ссылки» — tap opens inside Telegram.
     entries.append(.header(presentationData.theme, "Ссылки"))
     entries.append(.link(presentationData.theme, "Канал", "t.me/NepTun_Apps", 0))
     entries.append(.link(presentationData.theme, "Телефон", "+1003796975508", 1))
-    entries.append(.link(presentationData.theme, "ID", "+1003796975508", 2))
-    entries.append(.link(presentationData.theme, "Дата-центр", "DC2, Amsterdam, NL", 3))
-    entries.append(.footer(presentationData.theme, "Режим призрака прячет время последнего появления (значит «в сети») и не даёт отправлять индикатор набора. Антиудаление не даёт собеседникам удалять отправленные вам сообщения, а история правок сохраняет прежние тексты сообщений — нажмите на сообщение и выберите «Посмотреть список изменений»."))
+    entries.append(.link(presentationData.theme, "Дата-центр", "DC2, Amsterdam, NL", 2))
+
+    entries.append(.footer(presentationData.theme, "Режим призрака прячет время последнего появления («в сети») и не даёт отправлять индикатор набора. Антиудаление сохраняет удаляемые сообщения — на них можно ответить с цитатой, а история правок открывается из меню сообщения («Список»)."))
 
     return entries
 }
@@ -219,6 +310,13 @@ public func nepGramSettingsController(context: AccountContext) -> ViewController
     var currentSettings = NepGramToggle.currentValues
     let settingsPromise = ValuePromise(currentSettings, ignoreRepeated: true)
 
+    // Re-renders the list after the snow controls rewrite their UserDefaults values (they read straight
+    // from NepGramSnowOverlay when building the entries).
+    var refreshList: (() -> Void)?
+    let requestRefresh = {
+        refreshList?()
+    }
+
     let arguments = NepGramSettingsControllerArguments(update: { toggle, value in
         NepGramToggle.write(toggle, value)
         var updatedSettings = currentSettings
@@ -231,18 +329,40 @@ public func nepGramSettingsController(context: AccountContext) -> ViewController
         if toggle == .snow {
             NepGramSnowOverlay.shared.sync()
         }
+    }, cycleSnowSpeed: requestRefresh, cycleSnowShape: requestRefresh, cycleSnowEmoji: requestRefresh, openUrl: { value in
+        // Phone numbers and the DC string are informational — copied to the clipboard, not opened.
+        if value.hasPrefix("+") || value.contains("Amsterdam") {
+            UIPasteboard.general.string = value
+            return
+        }
+        var url = value
+        if !url.contains("://") {
+            url = "https://" + url
+        }
+        guard let parsed = URL(string: url) else {
+            return
+        }
+        context.sharedContext.applicationBindings.openUrl(parsed)
     })
 
     let signal = combineLatest(context.sharedContext.presentationData, settingsPromise.get())
     |> deliverOnMainQueue
     |> map { presentationData, settings -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("NepGram Настройка"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: nepGramSettingsEntries(presentationData: presentationData, settings: settings), style: .blocks, animateChanges: false)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: nepGramSettingsEntries(presentationData: presentationData, settings: settings, refresh: requestRefresh), style: .blocks, animateChanges: false)
 
         return (controllerState, (listState, arguments))
     }
 
-    return ItemListController(context: context, state: signal)
+    let controller = ItemListController(context: context, state: signal)
+    refreshList = { [weak controller] in
+        currentSettings = NepGramToggle.currentValues
+        settingsPromise.set(currentSettings)
+        NepGramSnowOverlay.shared.reconfigure()
+        _ = controller
+    }
+
+    return controller
 }
 
 // История правок вынесена из настроек: открывается долгим нажатием на сообщение → «Посмотреть список изменений».
@@ -254,10 +374,10 @@ public func nepGramEditHistoryController(context: AccountContext, peerId: Int64?
     let signal = context.sharedContext.presentationData
     |> deliverOnMainQueue
     |> map { presentationData -> (ItemListControllerState, (ItemListNodeState, Any)) in
-        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("Список изменений"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("Список"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
 
         var entries: [NepGramSettingsControllerEntry] = []
-        entries.append(.header(presentationData.theme, "Список изменений"))
+        entries.append(.header(presentationData.theme, "Список"))
         let stored = NepGramEditHistory.entries.filter { entry in
             if let peerId, entry.peerId != peerId {
                 return false
@@ -270,9 +390,18 @@ public func nepGramEditHistoryController(context: AccountContext, peerId: Int64?
         if stored.isEmpty {
             entries.append(.footer(presentationData.theme, "Пока пусто. Отредактируйте сообщение — его прежний текст появится здесь."))
         }
+        // `stored` is newest-first: the top card is the latest version, the bottom one is the original.
         for (index, entry) in stored.enumerated() {
             let date = stringForMediumDate(timestamp: entry.date, strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat, withTime: true)
-            entries.append(.historyEntry(presentationData.theme, date, entry.text, Int32(index)))
+            let label: String
+            if index == 0 {
+                label = "Текущая версия · \(date)"
+            } else if index == stored.count - 1 {
+                label = "Оригинал · \(date)"
+            } else {
+                label = "Правка · \(date)"
+            }
+            entries.append(.historyEntry(presentationData.theme, label, entry.text, Int32(index)))
         }
 
         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: false)

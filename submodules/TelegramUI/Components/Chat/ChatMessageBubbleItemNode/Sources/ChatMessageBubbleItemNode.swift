@@ -8419,7 +8419,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                 superview.addSubnode(node)
             }
             let side: CGFloat = 16.0
-            node.frame = CGRect(x: backgroundFrame.maxX - side - 5.0, y: backgroundFrame.maxY - side - 5.0, width: side, height: side)
+            // NepGram: shifted up/right so the bin clears the timestamp digits at the bubble's bottom-right.
+            node.frame = CGRect(x: backgroundFrame.maxX - side - 12.0, y: backgroundFrame.maxY - side - 14.0, width: side, height: side)
             node.isHidden = false
             self.backgroundNode.alpha = 0.5
         } else {
