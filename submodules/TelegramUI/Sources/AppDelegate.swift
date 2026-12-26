@@ -1075,6 +1075,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         telegramUIDeclareEncodables()
         initializeAccountManagement()
 
+        // NepGram: seed the public MTProto proxy pool and turn on a live relay before login, so the app connects
+        // through a proxy from the very first screen. Safe no-op when nothing answers (the app stays direct).
+        NepGramProxyBootstrap.bootstrap(accountManager: accountManager)
+
         if isUITest,
            let deleteIdx = CommandLine.arguments.firstIndex(of: "--delete-test-account"),
            deleteIdx + 1 < CommandLine.arguments.count
