@@ -12,16 +12,18 @@ permissions:
 
 jobs:
   build:
-    # Only xcode-27 can link this app: the iOS 27 SDK it ships is the only one with the
-    # ScreenCaptureKit framework that TelegramCallsUI weak-links (Telegram/BUILD:1062 dies with
-    # "ld: framework 'ScreenCaptureKit' not found" on the Xcode 26/16 images), and build-3749/3750
-    # proved this label builds the tree green in ~2.5 h. Queued jobs are reaped if no machine comes
-    # up, so the monitor just re-dispatches until one does (fail-fast: false keeps a queued matrix
-    # sibling from being cancelled with it).
+    # Race every standard hosted macOS label GitHub offers public repos (macos-26-intel,
+    # macos-15-intel, xcode-27, macos-26, macos-15, macos-latest — free; larger *-xlarge runners
+    # need a paid plan). Capacity is scarce and label-specific (xcode-27 went a whole day without
+    # a machine while macos-26-intel got one within minutes), so whichever label picks up a
+    # machine first builds and releases; the rest are reaped or cancelled harmlessly
+    # (fail-fast: false). Every label can build the tree now: the "Set active Xcode path" step
+    # stubs ScreenCaptureKit into SDKs that predate iOS 27, and the ShareScreen SIL flag exists
+    # in Swift 6.0-6.3 alike.
     strategy:
       fail-fast: false
       matrix:
-        os: [xcode-27]
+        os: [macos-26-intel, macos-15-intel, xcode-27, macos-26, macos-15, macos-latest]
     runs-on: ${{ matrix.os }}
 
     steps:
@@ -67,6 +69,35 @@ jobs:
               ;;
           esac
           df -h /
+
+      - name: Provide ScreenCaptureKit when the SDK predates iOS 27
+        run: |
+          set -x
+          # TelegramCallsUI weak-links ScreenCaptureKit (-Wl,-weak_framework,ScreenCaptureKit) and
+          # ld64 resolves that against the SDK even when the framework is not there yet, dying with
+          # "ld: framework 'ScreenCaptureKit' not found" on the Xcode 16/26 images (it exists in the
+          # iOS 27 SDK only). Drop in an empty stand-in dylib carrying the real install name so the
+          # link resolves. No module map goes next to it, so `#if canImport(ScreenCaptureKit)` stays
+          # false, the capture code is compiled out (exactly what this SDK can build) and nothing
+          # references the stub; the weak load at runtime tolerates its absence on iOS 15-26 and
+          # hits the real framework on iOS 27. On Xcode 27's SDK the real framework is found first
+          # and this step does nothing.
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          FW="$SDK/System/Library/Frameworks/ScreenCaptureKit.framework"
+          if [ -e "$FW/ScreenCaptureKit" ] || [ -e "$FW/ScreenCaptureKit.tbd" ]; then
+            echo "ScreenCaptureKit ships with $SDK; nothing to do"
+            exit 0
+          fi
+          WORK=$(mktemp -d)
+          printf 'void nepgram_screen_capture_kit_stub(void) {}\n' > "$WORK/stub.c"
+          xcrun clang -dynamiclib "$WORK/stub.c" -o "$WORK/ScreenCaptureKit" \
+            -target arm64-apple-ios15.0 -isysroot "$SDK" \
+            -Wl,-install_name,/System/Library/Frameworks/ScreenCaptureKit.framework/ScreenCaptureKit \
+            -Wl,-current_version,1 -Wl,-compatibility_version,1
+          sudo mkdir -p "$FW"
+          sudo cp "$WORK/ScreenCaptureKit" "$FW/ScreenCaptureKit"
+          sudo chmod -R a+rX "$FW"
+          echo "stubbed $FW"
 
       - name: Ensure Metal toolchain
         run: |

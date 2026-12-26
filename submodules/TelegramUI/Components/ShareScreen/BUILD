@@ -10,6 +10,12 @@ swift_library(
     ]),
     copts = [
         "-warnings-as-errors",
+        # Xcode 16/26 swift-frontend crashes ("Invalid SIL provided to OSSACompleteLifetime")
+        # compiling the giant ShareScreen init. The flag is a real frontend option in every
+        # toolchain we race (FrontendOptions.td, release/6.0 through release/6.3), so it is
+        # accepted on all labels; only Swift 6.4+ (main) drops it, and no image ships that yet.
+        "-Xfrontend",
+        "-disable-sil-ownership-verifier",
     ],
     deps = [
         "//submodules/AsyncDisplayKit",
