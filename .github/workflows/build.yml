@@ -12,18 +12,18 @@ permissions:
 
 jobs:
   build:
-    # Race every standard hosted macOS label GitHub offers public repos (macos-26-intel,
-    # macos-15-intel, xcode-27, macos-26, macos-15, macos-latest — free; larger *-xlarge runners
-    # need a paid plan). Capacity is scarce and label-specific (xcode-27 went a whole day without
-    # a machine while macos-26-intel got one within minutes), so whichever label picks up a
-    # machine first builds and releases; the rest are reaped or cancelled harmlessly
-    # (fail-fast: false). Every label can build the tree now: the "Set active Xcode path" step
-    # stubs ScreenCaptureKit into SDKs that predate iOS 27, and the ShareScreen SIL flag exists
-    # in Swift 6.0-6.3 alike.
+    # Race the standard hosted macOS labels GitHub offers public repos (free; larger *-xlarge
+    # runners need a paid plan). Capacity is scarce and label-specific (xcode-27 went a whole day
+    # without a machine while macos-26-intel got one within minutes), so whichever label picks up
+    # a machine first builds and releases; the rest are reaped or cancelled harmlessly
+    # (fail-fast: false). macos-15 / macos-15-intel are out on purpose: their Xcode 16 dies at
+    # analysis with "Found Icon Composer .icon bundles ... only supported on Xcode 26 or later".
+    # Xcode 26/27 both build the tree: ScreenCaptureKit is stubbed into pre-iOS-27 SDKs by the
+    # setup step below and the ShareScreen SIL flag exists in Swift 6.0-6.3 alike.
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26-intel, macos-15-intel, xcode-27, macos-26, macos-15, macos-latest]
+        os: [macos-26-intel, xcode-27, macos-26, macos-latest]
     runs-on: ${{ matrix.os }}
 
     steps:
