@@ -23,7 +23,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26-intel, xcode-27, macos-26, macos-latest]
+        # xcode-27 is listed twice on purpose: the crash logs from the Xcode 26 builds show a
+        # SIGBUS stack-guard overflow inside SwiftSignalKit/TelegramCore at launch, while every
+        # build that actually ran on device (3745/3749/3750) came from xcode-27. Two slots give
+        # that label twice the odds of picking up scarce hosted capacity first.
+        os: [xcode-27, xcode-27, macos-26-intel, macos-26, macos-latest]
     runs-on: ${{ matrix.os }}
 
     steps:
