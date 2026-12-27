@@ -251,3 +251,281 @@ jobs:
           asset_path: /Users/Shared/telegram-ios/build/artifacts/NepGram.DSYMs.zip
           asset_name: NepGram.DSYMs.zip
           asset_content_type: application/zip
+
+  # Stage 1 of the macos-26-intel path. Kept on purpose: hosted xcode-27 capacity is scarce
+  # and queued jobs get reaped after minutes, so this pipeline is the only path that reliably
+  # finishes a build. Its IPA comes off the Xcode 26.6 toolchain (the one whose binaries
+  # crashed at launch in 3773/3778) and exists for certificate install testing, while the
+  # xcode-27 build above remains the device-proven one. GitHub caps one job at 6h and the full graph needs
+  # ~6.5h on this label's 4 cores (it died at 92%, 13,700 of 14,919 actions), so this job
+  # runs the release build for at most 4h and then checkpoints bazel's disk cache as an
+  # artifact. finish_build restores that cache and completes the remaining actions inside
+  # its own 6h budget. Both stages must stay on the same label: same Xcode + same canonical
+  # paths + same Make.py flags = matching bazel action keys = cache hits.
+  checkpoint_build:
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v2
+        with:
+          submodules: 'recursive'
+          fetch-depth: '0'
+        continue-on-error: true
+
+      # actions/checkout dies on a transient submodule fetch hiccup (RPC broken pipe /
+      # DNS failure on dav1d+webrtc today); recover instead of burning the whole job.
+      - name: Fetch submodules (with retries)
+        run: |
+          set -x
+          for attempt in 1 2 3 4 5; do
+            if git submodule update --init --recursive --force; then
+              git submodule status --recursive
+              exit 0
+            fi
+            echo "submodule fetch failed (attempt $attempt); clearing partial clones"
+            git submodule deinit -f --all 2>/dev/null || true
+            rm -rf .git/modules
+            sleep 15
+          done
+          echo "submodule fetch failed after 5 attempts"
+          exit 1
+
+      - name: Free disk space
+        run: |
+          set -x
+          sudo rm -rf "$HOME/Library/Android/sdk"
+          sudo rm -rf /Applications/Google_Chrome.app /Applications/Google_Chrome_for_testing.app "/Applications/Microsoft Edge.app" /Applications/Firefox.app
+          sudo rm -rf /Library/Developer/CoreSimulator/Profiles/Runtimes
+          df -h /
+
+      - name: Set active Xcode path
+        run: |
+          set -x
+          XCODE_VERSION=$(cat versions.json | python3 -c 'import json,sys;obj=json.load(sys.stdin);print(obj["xcode"]);')
+          if [ -d "/Applications/Xcode_$XCODE_VERSION.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_$XCODE_VERSION.app/Contents/Developer
+          else
+            echo "Xcode $XCODE_VERSION is not on this image; keeping the default:"
+            sudo xcode-select -p
+          fi
+          xcodebuild -version
+
+      - name: Provide ScreenCaptureKit when the SDK predates iOS 27
+        run: |
+          set -x
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          FW="$SDK/System/Library/Frameworks/ScreenCaptureKit.framework"
+          if [ -e "$FW/ScreenCaptureKit" ] || [ -e "$FW/ScreenCaptureKit.tbd" ]; then
+            echo "ScreenCaptureKit ships with $SDK; nothing to do"
+            exit 0
+          fi
+          WORK=$(mktemp -d)
+          printf 'void nepgram_screen_capture_kit_stub(void) {}\n' > "$WORK/stub.c"
+          xcrun clang -dynamiclib "$WORK/stub.c" -o "$WORK/ScreenCaptureKit" \
+            -target arm64-apple-ios15.0 -isysroot "$SDK" \
+            -Wl,-install_name,/System/Library/Frameworks/ScreenCaptureKit.framework/ScreenCaptureKit \
+            -Wl,-current_version,1 -Wl,-compatibility_version,1
+          sudo mkdir -p "$FW"
+          sudo cp "$WORK/ScreenCaptureKit" "$FW/ScreenCaptureKit"
+          sudo chmod -R a+rX "$FW"
+          echo "stubbed $FW"
+
+      - name: Ensure Metal toolchain
+        run: |
+          set -x
+          xcodebuild -downloadComponent MetalToolchain || true
+          df -h /
+
+      - name: Create canonical source directory
+        run: |
+          set -x
+          sudo mkdir -p /Users/Shared
+          cp -R $GITHUB_WORKSPACE /Users/Shared/
+          mv /Users/Shared/$(basename $GITHUB_WORKSPACE) /Users/Shared/telegram-ios
+
+      - name: Build the App (checkpoint after 4h)
+        run: |
+          set -x
+          CAP=14400
+          bash build-system/Make/NepGramCIBuild.sh &
+          BPID=$!
+          elapsed=0
+          checkpoint=0
+          while kill -0 $BPID 2>/dev/null; do
+            if [ $elapsed -ge $CAP ]; then
+              checkpoint=1
+              kill $BPID 2>/dev/null || true
+              sleep 5
+              pkill -9 -f 'Make/Make.py' 2>/dev/null || true
+              pkill -9 -f 'bazel' 2>/dev/null || true
+              pkill -9 -f 'swift' 2>/dev/null || true
+              pkill -9 -f 'clang' 2>/dev/null || true
+              break
+            fi
+            sleep 30
+            elapsed=$((elapsed + 30))
+          done
+          if [ $checkpoint -eq 1 ]; then
+            for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+              pgrep -f 'Make/Make.py|bazel|swift|clang' >/dev/null 2>&1 || break
+              sleep 5
+            done
+            echo "CHECKPOINT after ${elapsed}s of build"
+          else
+            wait $BPID
+          fi
+
+      - name: Pack bazel disk cache
+        run: |
+          set -x
+          du -sh /Users/Shared/nepgram-bazel-cache
+          tar -czf "$GITHUB_WORKSPACE/nepgram-bazel-cache.tgz" -C /Users/Shared nepgram-bazel-cache
+          ls -la "$GITHUB_WORKSPACE/nepgram-bazel-cache.tgz"
+
+      - name: Upload cache artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bazel-disk-cache
+          path: ${{ github.workspace }}/nepgram-bazel-cache.tgz
+          retention-days: 1
+          if-no-files-found: error
+
+  finish_build:
+    needs: checkpoint_build
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v2
+        with:
+          submodules: 'recursive'
+          fetch-depth: '0'
+        continue-on-error: true
+
+      # actions/checkout dies on a transient submodule fetch hiccup (RPC broken pipe /
+      # DNS failure on dav1d+webrtc today); recover instead of burning the whole job.
+      - name: Fetch submodules (with retries)
+        run: |
+          set -x
+          for attempt in 1 2 3 4 5; do
+            if git submodule update --init --recursive --force; then
+              git submodule status --recursive
+              exit 0
+            fi
+            echo "submodule fetch failed (attempt $attempt); clearing partial clones"
+            git submodule deinit -f --all 2>/dev/null || true
+            rm -rf .git/modules
+            sleep 15
+          done
+          echo "submodule fetch failed after 5 attempts"
+          exit 1
+
+      - name: Free disk space
+        run: |
+          set -x
+          sudo rm -rf "$HOME/Library/Android/sdk"
+          sudo rm -rf /Applications/Google_Chrome.app /Applications/Google_Chrome_for_testing.app "/Applications/Microsoft Edge.app" /Applications/Firefox.app
+          sudo rm -rf /Library/Developer/CoreSimulator/Profiles/Runtimes
+          df -h /
+
+      - name: Set active Xcode path
+        run: |
+          set -x
+          XCODE_VERSION=$(cat versions.json | python3 -c 'import json,sys;obj=json.load(sys.stdin);print(obj["xcode"]);')
+          if [ -d "/Applications/Xcode_$XCODE_VERSION.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_$XCODE_VERSION.app/Contents/Developer
+          else
+            echo "Xcode $XCODE_VERSION is not on this image; keeping the default:"
+            sudo xcode-select -p
+          fi
+          xcodebuild -version
+
+      - name: Provide ScreenCaptureKit when the SDK predates iOS 27
+        run: |
+          set -x
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          FW="$SDK/System/Library/Frameworks/ScreenCaptureKit.framework"
+          if [ -e "$FW/ScreenCaptureKit" ] || [ -e "$FW/ScreenCaptureKit.tbd" ]; then
+            echo "ScreenCaptureKit ships with $SDK; nothing to do"
+            exit 0
+          fi
+          WORK=$(mktemp -d)
+          printf 'void nepgram_screen_capture_kit_stub(void) {}\n' > "$WORK/stub.c"
+          xcrun clang -dynamiclib "$WORK/stub.c" -o "$WORK/ScreenCaptureKit" \
+            -target arm64-apple-ios15.0 -isysroot "$SDK" \
+            -Wl,-install_name,/System/Library/Frameworks/ScreenCaptureKit.framework/ScreenCaptureKit \
+            -Wl,-current_version,1 -Wl,-compatibility_version,1
+          sudo mkdir -p "$FW"
+          sudo cp "$WORK/ScreenCaptureKit" "$FW/ScreenCaptureKit"
+          sudo chmod -R a+rX "$FW"
+          echo "stubbed $FW"
+
+      - name: Ensure Metal toolchain
+        run: |
+          set -x
+          xcodebuild -downloadComponent MetalToolchain || true
+          df -h /
+
+      - name: Create canonical source directory
+        run: |
+          set -x
+          sudo mkdir -p /Users/Shared
+          cp -R $GITHUB_WORKSPACE /Users/Shared/
+          mv /Users/Shared/$(basename $GITHUB_WORKSPACE) /Users/Shared/telegram-ios
+
+      - name: Download cache artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: bazel-disk-cache
+          path: ${{ runner.temp }}
+
+      - name: Restore bazel disk cache
+        run: |
+          set -x
+          tar -xzf "$RUNNER_TEMP/nepgram-bazel-cache.tgz" -C /Users/Shared
+          du -sh /Users/Shared/nepgram-bazel-cache
+
+      - name: Build the App
+        run: bash build-system/Make/NepGramCIBuild.sh
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NepGram-ipa
+          path: /Users/Shared/telegram-ios/build/artifacts/NepGram.ipa
+          if-no-files-found: error
+
+      - name: Create Release
+        id: create_release
+        continue-on-error: true
+        uses: actions/create-release@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: build-${{ env.BUILD_NUMBER }}
+          release_name: NepGram ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})
+          body: |
+            A build of NepGram (Telegram-iOS fork) ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }}), with the NepGram settings section.
+          draft: false
+          prerelease: false
+
+      - name: Upload Release IPA
+        id: upload-release-ipa
+        continue-on-error: true
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ steps.create_release.outputs.upload_url }}
+          asset_path: /Users/Shared/telegram-ios/build/artifacts/NepGram.ipa
+          asset_name: NepGram.ipa
+          asset_content_type: application/zip
+
+      - name: Upload Release DSYM
+        id: upload-release-dsym
+        continue-on-error: true
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ steps.create_release.outputs.upload_url }}
+          asset_path: /Users/Shared/telegram-ios/build/artifacts/NepGram.DSYMs.zip
+          asset_name: NepGram.DSYMs.zip
+          asset_content_type: application/zip
