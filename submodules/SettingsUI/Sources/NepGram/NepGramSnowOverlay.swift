@@ -89,7 +89,7 @@ public final class NepGramSnowOverlay {
 
     /// Re-reads speed/shape/photo while the effect is running (the settings sliders call this).
     public func reconfigure() {
-        let work = { [weak self] in
+        let work: () -> Void = { [weak self] in
             self?.container?.reconfigure()
         }
         if Thread.isMainThread {

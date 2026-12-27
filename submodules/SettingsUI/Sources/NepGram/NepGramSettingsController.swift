@@ -324,7 +324,7 @@ public func nepGramSettingsController(context: AccountContext) -> ViewController
     // Re-renders the list after the snow controls rewrite their UserDefaults values (they read straight
     // from NepGramSnowOverlay when building the entries).
     var refreshList: (() -> Void)?
-    let requestRefresh = {
+    let requestRefresh: () -> Void = {
         refreshList?()
     }
 
@@ -350,10 +350,7 @@ public func nepGramSettingsController(context: AccountContext) -> ViewController
         if !url.contains("://") {
             url = "https://" + url
         }
-        guard let parsed = URL(string: url) else {
-            return
-        }
-        context.sharedContext.applicationBindings.openUrl(parsed)
+        context.sharedContext.applicationBindings.openUrl(url)
     })
 
     let signal = combineLatest(context.sharedContext.presentationData, settingsPromise.get())
@@ -380,7 +377,7 @@ public func nepGramSettingsController(context: AccountContext) -> ViewController
 
 /// Список прежних текстов одного сообщения (или всех, если `messageId` не задан).
 public func nepGramEditHistoryController(context: AccountContext, peerId: Int64? = nil, messageId: Int32? = nil) -> ViewController {
-    let arguments = NepGramSettingsControllerArguments(update: { _, _ in })
+    let arguments = NepGramSettingsControllerArguments(update: { _, _ in }, cycleSnowSpeed: {}, cycleSnowShape: {}, cycleSnowEmoji: {}, openUrl: { _ in })
 
     let signal = context.sharedContext.presentationData
     |> deliverOnMainQueue
