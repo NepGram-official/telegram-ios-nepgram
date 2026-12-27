@@ -39,6 +39,25 @@ jobs:
         with:
           submodules: 'recursive'
           fetch-depth: '0'
+        continue-on-error: true
+
+      # actions/checkout dies on a transient submodule fetch hiccup (RPC broken pipe /
+      # DNS failure on dav1d+webrtc today); recover instead of burning the whole job.
+      - name: Fetch submodules (with retries)
+        run: |
+          set -x
+          for attempt in 1 2 3 4 5; do
+            if git submodule update --init --recursive --force; then
+              git submodule status --recursive
+              exit 0
+            fi
+            echo "submodule fetch failed (attempt $attempt); clearing partial clones"
+            git submodule deinit -f --all 2>/dev/null || true
+            rm -rf .git/modules
+            sleep 15
+          done
+          echo "submodule fetch failed after 5 attempts"
+          exit 1
 
       - name: Free disk space
         run: |
@@ -237,6 +256,25 @@ jobs:
         with:
           submodules: 'recursive'
           fetch-depth: '0'
+        continue-on-error: true
+
+      # actions/checkout dies on a transient submodule fetch hiccup (RPC broken pipe /
+      # DNS failure on dav1d+webrtc today); recover instead of burning the whole job.
+      - name: Fetch submodules (with retries)
+        run: |
+          set -x
+          for attempt in 1 2 3 4 5; do
+            if git submodule update --init --recursive --force; then
+              git submodule status --recursive
+              exit 0
+            fi
+            echo "submodule fetch failed (attempt $attempt); clearing partial clones"
+            git submodule deinit -f --all 2>/dev/null || true
+            rm -rf .git/modules
+            sleep 15
+          done
+          echo "submodule fetch failed after 5 attempts"
+          exit 1
 
       - name: Free disk space
         run: |
@@ -346,6 +384,25 @@ jobs:
         with:
           submodules: 'recursive'
           fetch-depth: '0'
+        continue-on-error: true
+
+      # actions/checkout dies on a transient submodule fetch hiccup (RPC broken pipe /
+      # DNS failure on dav1d+webrtc today); recover instead of burning the whole job.
+      - name: Fetch submodules (with retries)
+        run: |
+          set -x
+          for attempt in 1 2 3 4 5; do
+            if git submodule update --init --recursive --force; then
+              git submodule status --recursive
+              exit 0
+            fi
+            echo "submodule fetch failed (attempt $attempt); clearing partial clones"
+            git submodule deinit -f --all 2>/dev/null || true
+            rm -rf .git/modules
+            sleep 15
+          done
+          echo "submodule fetch failed after 5 attempts"
+          exit 1
 
       - name: Free disk space
         run: |
