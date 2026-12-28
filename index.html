@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="120">
+<title>NepGram — статус сборки</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:16px; background:#0f1621; color:#e6edf3;
+         font:15px/1.5 -apple-system,"Segoe UI",Roboto,sans-serif; }
+  h1 { font-size:19px; margin:0 0 4px; }
+  .sub { color:#8b949e; font-size:12px; margin-bottom:14px; }
+  .card { background:#161f2e; border:1px solid #263145; border-radius:10px;
+          padding:12px 14px; margin-bottom:10px; }
+  .row { display:flex; align-items:center; gap:10px; }
+  .pill { font-size:12px; font-weight:600; padding:2px 10px; border-radius:99px; white-space:nowrap; }
+  .success { background:#1f6f3f; color:#eafff1; }
+  .failure { background:#8b2331; color:#ffeef1; }
+  .in_progress, .queued { background:#8a6d1f; color:#fff8e1; }
+  .cancelled { background:#444c56; color:#c9d1d9; }
+  .name { font-weight:600; }
+  .sha { color:#58a6ff; font-family:ui-monospace,monospace; font-size:13px; }
+  .meta { color:#8b949e; font-size:12px; margin-top:4px; }
+  .jobs { margin-top:8px; font-size:13px; color:#c9d1d9; }
+  .jobs div { padding:2px 0 2px 14px; position:relative; }
+  .jobs div::before { content:"•"; position:absolute; left:2px; color:#8b949e; }
+  .ok::before { color:#3fb950 !important; }
+  .bad::before { color:#f85149 !important; }
+  .run::before { color:#d29922 !important; }
+  a { color:#58a6ff; text-decoration:none; }
+  .live { display:inline-block; width:8px; height:8px; border-radius:50%;
+          background:#3fb950; margin-right:5px; animation:p 1.6s infinite; }
+  @keyframes p { 50% { opacity:.25; } }
+  #updated { color:#8b949e; font-size:12px; margin-bottom:12px; }
+  .hint { color:#8b949e; font-size:12px; margin-top:18px; }
+</style>
+</head>
+<body>
+<h1>NepGram — сборка CI</h1>
+<div class="sub">Telegram-iOS · ветка master · обновление каждые 2 мин</div>
+<div id="updated">загрузка…</div>
+<div id="list"></div>
+<div class="hint">Рабочая IPA появляется на рабочем столе и в «Избранном» AyuGram после успеха
+<a href="https://github.com/NepGram-official/telegram-ios-nepgram/actions" target="_blank">build (xcode-27)</a>.
+Сборки Xcode 26 при запуске на телефоне вылетают — их IPA не выдаётся.</div>
+<script>
+const REPO = "NepGram-official/telegram-ios-nepgram";
+const list = document.getElementById("list");
+const upd = document.getElementById("updated");
+const jobsFetched = {}; // runId -> true
+
+function t(s){ return s ? new Date(s).toLocaleString("ru-RU",{hour12:false}) : "—"; }
+function short(sha){ return sha ? sha.slice(0,7) : "—"; }
+
+function pill(st){ return '<span class="pill '+st+'">'+st+'</span>'; }
+
+function renderRuns(runs){
+  if(!runs.length){ list.innerHTML = "<div class='card'>ранов нет</div>"; return; }
+  let html = "";
+  for(const r of runs){
+    const st = r.status === "in_progress" || r.status === "queued" ? r.status : (r.conclusion || r.status);
+    html += '<div class="card" id="run'+r.id+'">'
+      + '<div class="row">'+pill(st)+'<span class="name">'+r.name+'</span>'
+      + '<a class="sha" href="'+r.html_url+'" target="_blank">'+short(r.head_sha)+'</a></div>'
+      + '<div class="meta">создан '+t(r.created_at)
+      + (r.run_number ? ' · #'+r.run_number : '') + '</div>'
+      + '<div class="jobs" id="jobs'+r.id+'"></div></div>';
+  }
+  list.innerHTML = html;
+  // fetch jobs only for active/newest runs, at most 3 per refresh
+  const active = runs.filter(r => r.status !== "completed" || r.conclusion === "success").slice(0,3);
+  for(const r of active){
+    if(jobsFetched[r.id]) continue;
+    jobsFetched[r.id] = true;
+    fetch("https://api.github.com/repos/"+REPO+"/actions/runs/"+r.id+"/jobs?per_page=20")
+      .then(x => x.ok ? x.json() : null)
+      .then(j => {
+        if(!j) return;
+        const el = document.getElementById("jobs"+r.id);
+        if(!el) return;
+        el.innerHTML = j.jobs.map(job => {
+          const st = job.status === "completed" ? job.conclusion : job.status;
+          const cls = st === "success" ? "ok" : (st === "failure" || st === "cancelled" ? "bad" : "run");
+          const when = job.started_at ? " · "+t(job.started_at).slice(-8) : "";
+          return '<div class="'+cls+'"><b>'+job.name+'</b> — '+st+when+'</div>';
+        }).join("");
+      })
+      .catch(()=>{ jobsFetched[r.id] = false; });
+  }
+}
+
+function load(){
+  fetch("https://api.github.com/repos/"+REPO+"/actions/runs?per_page=10")
+    .then(r => { if(!r.ok) throw new Error(r.status); return r.json(); })
+    .then(d => { renderRuns(d.workflow_runs); upd.textContent = "обновлено " + new Date().toLocaleTimeString("ru-RU",{hour12:false}); })
+    .catch(e => { upd.textContent = "ошибка API: "+e.message+" (повтор через 2 мин)"; });
+}
+load();
+setInterval(load, 120000);
+</script>
+</body>
+</html>
