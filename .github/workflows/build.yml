@@ -23,10 +23,13 @@ jobs:
     # the odds of picking up a machine first (fail-fast: false - the duplicates race).
     # The "Require Xcode 27" gate below fails any other label in seconds, so a wrong image
     # can never burn six hours building an IPA that would only crash on the phone.
+    # macos-26 / macos-latest are in the race purely as extra machine sources: the gate
+    # decides in seconds - an image carrying Xcode 27 builds a real IPA, an older one fails
+    # immediately instead of burning six hours on a binary that would only crash at launch.
     strategy:
       fail-fast: false
       matrix:
-        os: [xcode-27, xcode-27]
+        os: [xcode-27, xcode-27, macos-26, macos-latest]
     runs-on: ${{ matrix.os }}
 
     steps:

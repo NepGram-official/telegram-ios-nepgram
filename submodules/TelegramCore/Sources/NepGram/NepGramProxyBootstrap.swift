@@ -28,9 +28,15 @@ public enum NepGramProxyBootstrap {
     ]
 
     /// Seeds the pool into the proxy settings and enables the first live relay. Safe to call from any thread; the
-    /// work runs on a background queue so launch is never blocked. Runs before login: proxy settings are app-level.
+    /// work runs on a private big-stack thread so launch is never blocked. Runs before login: proxy settings are
+    /// app-level.
+    ///
+    /// NOT a GCD worker: the settings transaction is a deep SwiftSignalKit combinator chain, and on the Xcode 26
+    /// toolchain its frames are fat enough to blow through the 512 KB stack of a pool thread at launch - SIGBUS
+    /// "Could not determine thread index for stack guard region" inside swift_getGenericMetadata (builds
+    /// 3773/3778/3780, black screen then instant exit). An 8 MB stack absorbs the chain on any toolchain.
     public static func bootstrap(accountManager: AccountManager<TelegramAccountManagerTypes>) {
-        DispatchQueue.global(qos: .utility).async {
+        nepgramRunOnBigStack {
             let servers = pool.compactMap { makeServer(host: $0.0, port: $0.1, secretHex: $0.2) }
             guard !servers.isEmpty else {
                 return
@@ -142,6 +148,37 @@ public enum NepGramProxyBootstrap {
         #else
         completion(false)
         #endif
+    }
+}
+
+/// Keeps the bootstrap block alive while it runs on a private big-stack thread.
+private final class NepGramStackBox {
+    let block: () -> Void
+    init(_ block: @escaping () -> Void) { self.block = block }
+}
+
+/// Runs `block` on a private thread carrying an 8 MB stack; falls back to a GCD utility worker
+/// if the OS refuses the thread. Needed because `bootstrap`'s SwiftSignalKit settings chain
+/// overflows the 512 KB stack of a pool thread on the Xcode 26 toolchain (SIGBUS stack-guard
+/// at launch, builds 3773/3778/3780).
+private func nepgramRunOnBigStack(_ block: @escaping () -> Void) {
+    let box = Unmanaged.passRetained(NepGramStackBox(block))
+    var attr = pthread_attr_t()
+    pthread_attr_init(&attr)
+    _ = pthread_attr_setstacksize(&attr, 8 * 1024 * 1024)
+    var thread: pthread_t?
+    let rc = pthread_create(&thread, &attr) { raw in
+        guard let raw else { return nil }
+        let unmanaged = Unmanaged<NepGramStackBox>.fromOpaque(raw)
+        let box = unmanaged.takeUnretainedValue()
+        box.block()
+        unmanaged.release()
+        return nil
+    }
+    pthread_attr_destroy(&attr)
+    if rc != 0 {
+        box.release()
+        DispatchQueue.global(qos: .utility).async { block() }
     }
 }
 
