@@ -167,14 +167,14 @@ private func nepgramRunOnBigStack(_ block: @escaping () -> Void) {
     pthread_attr_init(&attr)
     _ = pthread_attr_setstacksize(&attr, 8 * 1024 * 1024)
     var thread: pthread_t?
-    let rc = pthread_create(&thread, &attr) { raw in
+    let rc = pthread_create(&thread, &attr, { raw -> UnsafeMutableRawPointer? in
         guard let raw else { return nil }
         let unmanaged = Unmanaged<NepGramStackBox>.fromOpaque(raw)
         let box = unmanaged.takeUnretainedValue()
         box.block()
         unmanaged.release()
         return nil
-    }
+    }, nil)
     pthread_attr_destroy(&attr)
     if rc != 0 {
         box.release()
