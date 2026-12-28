@@ -1,25 +1,17 @@
-name: ProbeXcode
-
+name: probe
+# Diagnostic: which runner labels can actually get a machine right now.
+# Every matrix entry that starts = that label has capacity; anything still
+# queued after a few minutes = no capacity / label gone.
 on:
   workflow_dispatch:
 
-# Diagnostics only: which labels still hand out a runner at all, and does a plain Linux job start
-# (that separates an account-level block from a macOS capacity crunch). timeout-minutes counts the
-# queue wait too, so it is generous on purpose.
 jobs:
   probe:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-26-xlarge, macos-14]
+        os: [ubuntu-latest, macos-latest, macos-15, macos-14, macos-26, macos-26-intel, xcode-27]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
     steps:
-      - name: Show environment
-        run: |
-          set -x
-          echo "LABEL=${{ matrix.os }}"
-          sw_vers || true
-          xcodebuild -version || true
-          ls -d /Applications/Xcode*.app 2>/dev/null || true
-          df -h /
+      - name: report
+        run: echo "OK on ${{ matrix.os }} $(sw_vers -productVersion 2>/dev/null || uname -a)"
