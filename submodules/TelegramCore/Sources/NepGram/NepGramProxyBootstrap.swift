@@ -151,35 +151,17 @@ public enum NepGramProxyBootstrap {
     }
 }
 
-/// Keeps the bootstrap block alive while it runs on a private big-stack thread.
-private final class NepGramStackBox {
-    let block: () -> Void
-    init(_ block: @escaping () -> Void) { self.block = block }
-}
-
-/// Runs `block` on a private thread carrying an 8 MB stack; falls back to a GCD utility worker
-/// if the OS refuses the thread. Needed because `bootstrap`'s SwiftSignalKit settings chain
-/// overflows the 512 KB stack of a pool thread on the Xcode 26 toolchain (SIGBUS stack-guard
-/// at launch, builds 3773/3778/3780).
+/// Runs `block` on a private thread carrying an 8 MB stack. Needed because `bootstrap`'s
+/// SwiftSignalKit settings chain overflows the 512 KB stack of a pool thread on the Xcode 26
+/// toolchain (SIGBUS stack-guard at launch, builds 3773/3778/3780). `Thread` is used instead
+/// of raw `pthread_create` because the imported start-routine signature differs between
+/// toolchains (compile error on the intel image: non-optional `void *` parameter).
 private func nepgramRunOnBigStack(_ block: @escaping () -> Void) {
-    let box = Unmanaged.passRetained(NepGramStackBox(block))
-    var attr = pthread_attr_t()
-    pthread_attr_init(&attr)
-    _ = pthread_attr_setstacksize(&attr, 8 * 1024 * 1024)
-    var thread: pthread_t?
-    let rc = pthread_create(&thread, &attr, { raw -> UnsafeMutableRawPointer? in
-        guard let raw else { return nil }
-        let unmanaged = Unmanaged<NepGramStackBox>.fromOpaque(raw)
-        let box = unmanaged.takeUnretainedValue()
-        box.block()
-        unmanaged.release()
-        return nil
-    }, nil)
-    pthread_attr_destroy(&attr)
-    if rc != 0 {
-        box.release()
-        DispatchQueue.global(qos: .utility).async { block() }
+    let thread = Thread {
+        block()
     }
+    thread.stackSize = 8 * 1024 * 1024
+    thread.start()
 }
 
 /// A one-shot flag so a probe's completion runs exactly once.
