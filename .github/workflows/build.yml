@@ -1,4 +1,4 @@
-name: CI
+﻿name: CI
 
 on:
   push:
@@ -12,24 +12,21 @@ permissions:
 
 jobs:
   build:
-    # Only the xcode-27 label ships a bootable IPA. The Xcode 26/26.6 images build the tree
-    # but the resulting binary dies at launch with a SIGBUS "Could not determine thread index
-    # for stack guard region" fault inside swift_getGenericMetadata / SwiftSignalKit /
-    # TelegramCore (crash logs from builds 3773 and 3778); every build that actually ran on
-    # device (3745/3749/3750) came from xcode-27. macos-15 / macos-15-intel are out too:
-    # their Xcode 16 dies at analysis with "Found Icon Composer .icon bundles ... only
-    # supported on Xcode 26 or later". Hosted capacity for xcode-27 is scarce and jobs that
-    # sit queued too long get reaped, so the label is listed twice: two slots give it twice
-    # the odds of picking up a machine first (fail-fast: false - the duplicates race).
-    # The "Require Xcode 27" gate below fails any other label in seconds, so a wrong image
-    # can never burn six hours building an IPA that would only crash on the phone.
-    # macos-26 / macos-latest are in the race purely as extra machine sources: the gate
-    # decides in seconds - an image carrying Xcode 27 builds a real IPA, an older one fails
-    # immediately instead of burning six hours on a binary that would only crash at launch.
+    # The xcode-27 label has NO runner behind it: this org has zero registered runners, so
+    # jobs on it sat queued for days and were reaped without ever starting (macos-26 and
+    # macos-latest are equally empty). macos-26-intel is the only label with real capacity,
+    # so it is now the single build path (kept as a one-entry matrix for the job name).
+    # The Xcode 26.6 toolchain binaries used to die at launch with a SIGBUS stack-guard
+    # fault in swift_getGenericMetadata / SwiftSignalKit (3773/3778/3780); that is exactly
+    # what nepgramRunOnBigStack (8 MB stack) fixes, so the intel toolchain is now the
+    # intended producer. A cold full build needs ~6.5h on this label's 4 cores - over the
+    # 6h job cap - so this job runs AFTER checkpoint_build and restores its bazel disk
+    # cache (same script, same canonical paths = cache hits), finishing in ~1.5h.
+    needs: checkpoint_build
     strategy:
       fail-fast: false
       matrix:
-        os: [xcode-27, xcode-27, macos-26, macos-latest]
+        os: [macos-26-intel]
     runs-on: ${{ matrix.os }}
 
     steps:
@@ -95,16 +92,17 @@ jobs:
           esac
           df -h /
 
-      # Xcode 26 builds compile fine but the binary crashes at launch with a SIGBUS stack-guard
-      # fault in SwiftSignalKit/TelegramCore (builds 3773/3778); only Xcode 27 produced an IPA
-      # that ran on device. Fail in seconds instead of burning ~6 hours on a doomed build.
-      - name: Require Xcode 27 or newer
+      # Xcode 26.6 binaries used to crash at launch (3773/3778/3780); nepgramRunOnBigStack
+      # fixes that, so Xcode 26+ is acceptable now. Still fail fast on anything older:
+      # macos-15 images ship Xcode 16 and die at analysis with "Icon Composer .icon bundles
+      # ... only supported on Xcode 26 or later".
+      - name: Require Xcode 26 or newer
         run: |
           set -x
           VER=$(xcodebuild -version | awk '/^Xcode/ {print $2}')
           MAJOR=${VER%%.*}
-          if [ -z "$MAJOR" ] || [ "$MAJOR" -lt 27 ]; then
-            echo "Xcode ${VER:-unknown} on this runner; only Xcode 27+ produces a bootable IPA - failing fast"
+          if [ -z "$MAJOR" ] || [ "$MAJOR" -lt 26 ]; then
+            echo "Xcode ${VER:-unknown} on this runner; Xcode 26+ required - failing fast"
             exit 1
           fi
           echo "Xcode $VER ok"
@@ -154,57 +152,24 @@ jobs:
           cp -R $GITHUB_WORKSPACE /Users/Shared/
           mv /Users/Shared/$(basename $GITHUB_WORKSPACE) /Users/Shared/telegram-ios
 
-      - name: Build the App
+      # checkpoint_build already ran the first ~4h of the graph and left its bazel disk cache
+      # as an artifact; restoring it turns the remaining ~10% of actions into cache hits so
+      # this job finishes well inside the 6h cap. Same script + same canonical paths as
+      # checkpoint_build = matching bazel action keys.
+      - name: Download cache artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: bazel-disk-cache
+          path: ${{ runner.temp }}
+
+      - name: Restore bazel disk cache
         run: |
           set -x
+          tar -xzf "$RUNNER_TEMP/nepgram-bazel-cache.tgz" -C /Users/Shared
+          du -sh /Users/Shared/nepgram-bazel-cache
 
-          # source code paths are included in the final binary, so we need to make them stable across builds
-          SOURCE_DIR=/Users/Shared/telegram-ios
-
-          # use canonical bazel root
-          BAZEL_USER_ROOT="/private/var/tmp/_bazel_containerhost"
-
-          cd $SOURCE_DIR
-
-          BUILD_NUMBER_OFFSET="$(cat build_number_offset)"
-
-          export APP_VERSION=$(cat versions.json | python3 -c 'import json,sys;obj=json.load(sys.stdin);print(obj["app"]);')
-          export COMMIT_COUNT=$(git rev-list --count HEAD)
-          export COMMIT_COUNT="$(($COMMIT_COUNT+$BUILD_NUMBER_OFFSET))"
-          export BUILD_NUMBER="$COMMIT_COUNT"
-          echo "BUILD_NUMBER=$(echo $BUILD_NUMBER)" >> $GITHUB_ENV
-          echo "APP_VERSION=$(echo $APP_VERSION)" >> $GITHUB_ENV
-
-          python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
-          # --overrideXcodeVersion is a Make.py top-level flag: it has to come before the `build` subcommand,
-          # otherwise argparse rejects it with "unrecognized arguments".
-          python3 -u build-system/Make/Make.py \
-            --bazelUserRoot="$BAZEL_USER_ROOT" \
-            --overrideXcodeVersion \
-            build \
-            --configurationPath="build-system/appstore-configuration.json" \
-            --codesigningInformationPath=build-system/fake-codesigning \
-            --configuration=release_arm64 \
-            --buildNumber="$BUILD_NUMBER" \
-            --outputBuildArtifactsPath=build/artifacts
-
-          # collect ipa (Make.py already placed Telegram.ipa here)
-          OUTPUT_PATH="build/artifacts"
-          mkdir -p "$OUTPUT_PATH"
-          if [ -f "$OUTPUT_PATH/Telegram.ipa" ]; then
-            mv "$OUTPUT_PATH/Telegram.ipa" "$OUTPUT_PATH/NepGram.ipa"
-          elif [ -f "bazel-bin/Telegram/Telegram.ipa" ]; then
-            cp "bazel-bin/Telegram/Telegram.ipa" "$OUTPUT_PATH/NepGram.ipa"
-          else
-            echo "Telegram.ipa not found"; exit 1
-          fi
-          # Pillow may be missing on the runner; the script also falls back to sips.
-          python3 -m pip install --user --quiet pillow || true
-          python3 build-system/Make/PatchNepGramIPA.py "$OUTPUT_PATH/NepGram.ipa"
-          if [ -f "$OUTPUT_PATH/Telegram.DSYMs.zip" ]; then
-            mv "$OUTPUT_PATH/Telegram.DSYMs.zip" "$OUTPUT_PATH/NepGram.DSYMs.zip"
-          fi
-          ls -la "$OUTPUT_PATH"
+      - name: Build the App
+        run: bash build-system/Make/NepGramCIBuild.sh
 
       # The release steps below run on GITHUB_TOKEN, which this repo's "read" default can leave
       # without write access ("Resource not accessible by integration" killed a finished build at
@@ -255,16 +220,13 @@ jobs:
           asset_name: NepGram.DSYMs.zip
           asset_content_type: application/zip
 
-  # Stage 1 of the macos-26-intel path. Kept on purpose: hosted xcode-27 capacity is scarce
-  # and queued jobs get reaped after minutes, so this pipeline is the only path that reliably
-  # finishes a build. Its IPA comes off the Xcode 26.6 toolchain (the one whose binaries
-  # crashed at launch in 3773/3778) and exists for certificate install testing, while the
-  # xcode-27 build above remains the device-proven one. GitHub caps one job at 6h and the full graph needs
+  # Stage 1 of the macos-26-intel path: GitHub caps one job at 6h and the full graph needs
   # ~6.5h on this label's 4 cores (it died at 92%, 13,700 of 14,919 actions), so this job
   # runs the release build for at most 4h and then checkpoints bazel's disk cache as an
-  # artifact. finish_build restores that cache and completes the remaining actions inside
-  # its own 6h budget. Both stages must stay on the same label: same Xcode + same canonical
-  # paths + same Make.py flags = matching bazel action keys = cache hits.
+  # artifact. The `build` job above restores that cache and completes the remaining actions
+  # inside its own 6h budget. Both stages must stay on the same label: same Xcode + same
+  # canonical paths + same Make.py flags (NepGramCIBuild.sh) = matching bazel action keys
+  # = cache hits.
   checkpoint_build:
     runs-on: macos-26-intel
     steps:
@@ -391,144 +353,3 @@ jobs:
           path: ${{ github.workspace }}/nepgram-bazel-cache.tgz
           retention-days: 1
           if-no-files-found: error
-
-  finish_build:
-    needs: checkpoint_build
-    runs-on: macos-26-intel
-    steps:
-      - uses: actions/checkout@v2
-        with:
-          submodules: 'recursive'
-          fetch-depth: '0'
-        continue-on-error: true
-
-      # actions/checkout dies on a transient submodule fetch hiccup (RPC broken pipe /
-      # DNS failure on dav1d+webrtc today); recover instead of burning the whole job.
-      - name: Fetch submodules (with retries)
-        run: |
-          set -x
-          for attempt in 1 2 3 4 5; do
-            if git submodule update --init --recursive --force; then
-              git submodule status --recursive
-              exit 0
-            fi
-            echo "submodule fetch failed (attempt $attempt); clearing partial clones"
-            git submodule deinit -f --all 2>/dev/null || true
-            rm -rf .git/modules
-            sleep 15
-          done
-          echo "submodule fetch failed after 5 attempts"
-          exit 1
-
-      - name: Free disk space
-        run: |
-          set -x
-          sudo rm -rf "$HOME/Library/Android/sdk"
-          sudo rm -rf /Applications/Google_Chrome.app /Applications/Google_Chrome_for_testing.app "/Applications/Microsoft Edge.app" /Applications/Firefox.app
-          sudo rm -rf /Library/Developer/CoreSimulator/Profiles/Runtimes
-          df -h /
-
-      - name: Set active Xcode path
-        run: |
-          set -x
-          XCODE_VERSION=$(cat versions.json | python3 -c 'import json,sys;obj=json.load(sys.stdin);print(obj["xcode"]);')
-          if [ -d "/Applications/Xcode_$XCODE_VERSION.app" ]; then
-            sudo xcode-select -s /Applications/Xcode_$XCODE_VERSION.app/Contents/Developer
-          else
-            echo "Xcode $XCODE_VERSION is not on this image; keeping the default:"
-            sudo xcode-select -p
-          fi
-          xcodebuild -version
-
-      - name: Provide ScreenCaptureKit when the SDK predates iOS 27
-        run: |
-          set -x
-          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-          FW="$SDK/System/Library/Frameworks/ScreenCaptureKit.framework"
-          if [ -e "$FW/ScreenCaptureKit" ] || [ -e "$FW/ScreenCaptureKit.tbd" ]; then
-            echo "ScreenCaptureKit ships with $SDK; nothing to do"
-            exit 0
-          fi
-          WORK=$(mktemp -d)
-          printf 'void nepgram_screen_capture_kit_stub(void) {}\n' > "$WORK/stub.c"
-          xcrun clang -dynamiclib "$WORK/stub.c" -o "$WORK/ScreenCaptureKit" \
-            -target arm64-apple-ios15.0 -isysroot "$SDK" \
-            -Wl,-install_name,/System/Library/Frameworks/ScreenCaptureKit.framework/ScreenCaptureKit \
-            -Wl,-current_version,1 -Wl,-compatibility_version,1
-          sudo mkdir -p "$FW"
-          sudo cp "$WORK/ScreenCaptureKit" "$FW/ScreenCaptureKit"
-          sudo chmod -R a+rX "$FW"
-          echo "stubbed $FW"
-
-      - name: Ensure Metal toolchain
-        run: |
-          set -x
-          xcodebuild -downloadComponent MetalToolchain || true
-          df -h /
-
-      - name: Create canonical source directory
-        run: |
-          set -x
-          sudo mkdir -p /Users/Shared
-          cp -R $GITHUB_WORKSPACE /Users/Shared/
-          mv /Users/Shared/$(basename $GITHUB_WORKSPACE) /Users/Shared/telegram-ios
-
-      - name: Download cache artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: bazel-disk-cache
-          path: ${{ runner.temp }}
-
-      - name: Restore bazel disk cache
-        run: |
-          set -x
-          tar -xzf "$RUNNER_TEMP/nepgram-bazel-cache.tgz" -C /Users/Shared
-          du -sh /Users/Shared/nepgram-bazel-cache
-
-      - name: Build the App
-        run: bash build-system/Make/NepGramCIBuild.sh
-
-      - name: Upload IPA artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: NepGram-ipa
-          path: /Users/Shared/telegram-ios/build/artifacts/NepGram.ipa
-          if-no-files-found: error
-
-      - name: Create Release
-        id: create_release
-        continue-on-error: true
-        uses: actions/create-release@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: build-${{ env.BUILD_NUMBER }}
-          release_name: NepGram ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})
-          body: |
-            A build of NepGram (Telegram-iOS fork) ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }}), with the NepGram settings section.
-          draft: false
-          prerelease: false
-
-      - name: Upload Release IPA
-        id: upload-release-ipa
-        continue-on-error: true
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: /Users/Shared/telegram-ios/build/artifacts/NepGram.ipa
-          asset_name: NepGram.ipa
-          asset_content_type: application/zip
-
-      - name: Upload Release DSYM
-        id: upload-release-dsym
-        continue-on-error: true
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: /Users/Shared/telegram-ios/build/artifacts/NepGram.DSYMs.zip
-          asset_name: NepGram.DSYMs.zip
-          asset_content_type: application/zip
