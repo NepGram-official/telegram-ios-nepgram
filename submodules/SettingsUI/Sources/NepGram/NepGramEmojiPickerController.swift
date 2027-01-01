@@ -36,8 +36,8 @@ public final class NepGramEmojiPickerController: ViewController, UITextFieldDele
         fatalError("init(coder:) has not been implemented")
     }
 
-    override public func didLoad() {
-        super.didLoad()
+    override public func viewDidLoad() {
+        super.viewDidLoad()
 
         let theme = self.presentationDataValue.theme
         self.view.backgroundColor = theme.list.plainBackgroundColor

@@ -392,11 +392,11 @@ private func applyNepGramPresencePrivacy(context: AccountContext) {
     let _ = context.engine.privacy.updateSelectiveAccountPrivacySettings(type: .presence, settings: settings).start()
 }
 
-/// The round-bubble flag, stored inside the shared presentation theme settings (the same place the
-/// Appearance bubbles screen keeps its radii).
-private func nepGramReadBubbleSettings(context: AccountContext) -> PresentationChatBubbleSettings {
-    let sharedData = context.sharedContext.sharedData.with { $0 }
-    return sharedData.entries[ApplicationSpecificSharedDataKeys.presentationThemeSettings]?.get(PresentationThemeSettings.self)?.chatBubbleSettings ?? PresentationChatBubbleSettings.default
+/// The round-bubble flag, read straight from the presentation data the list already carries (the same
+/// corners the Appearance bubbles screen writes into the stored theme settings).
+private func nepGramReadBubbleSettings(presentationData: PresentationData) -> PresentationChatBubbleSettings {
+    let corners = presentationData.chatBubbleCorners
+    return PresentationChatBubbleSettings(mainRadius: Int32(corners.mainRadius), auxiliaryRadius: Int32(corners.auxiliaryRadius), mergeBubbleCorners: corners.mergeBubbleCorners, bubbleMode: corners.bubbleMode, serifMessageFont: corners.serifMessageText)
 }
 
 // MARK: - Root screen: section buttons
@@ -459,7 +459,7 @@ private func nepGramChatSettingsController(context: AccountContext) -> ViewContr
         var entries: [NepGramSettingsControllerEntry] = []
         var index: Int32 = 0
 
-        let bubbleSettings = nepGramReadBubbleSettings(context: context)
+        let bubbleSettings = nepGramReadBubbleSettings(presentationData: presentationData)
         let monoOn = NepGramToggle.read(.autoMono)
 
         entries.append(.header(presentationData.theme, "Оформление текста"))
@@ -477,9 +477,14 @@ private func nepGramChatSettingsController(context: AccountContext) -> ViewContr
         entries.append(.bubbleToggle(presentationData.theme, bubbleSettings.mainRadius >= 26, index))
         index += 1
         entries.append(.action(presentationData.theme, "Размер текста", index, {
-            let sharedData = context.sharedContext.sharedData.with { $0 }
-            let themeSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.presentationThemeSettings]?.get(PresentationThemeSettings.self) ?? PresentationThemeSettings.defaultSettings
-            arguments.push(TextSizeSelectionController(context: context, presentationThemeSettings: themeSettings))
+            // The theme settings live in the account manager's shared data (a signal), so the screen
+            // opens as soon as the first value arrives.
+            let _ = (context.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.presentationThemeSettings])
+            |> take(1)
+            |> deliverOnMainQueue).start(next: { view in
+                let themeSettings = view.entries[ApplicationSpecificSharedDataKeys.presentationThemeSettings]?.get(PresentationThemeSettings.self) ?? PresentationThemeSettings.defaultSettings
+                arguments.push(TextSizeSelectionController(context: context, presentationThemeSettings: themeSettings))
+            })
         }))
         index += 1
         entries.append(.toggle(presentationData.theme, .localPremium, NepGramToggle.read(.localPremium), true, index))

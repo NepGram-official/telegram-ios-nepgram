@@ -102,7 +102,7 @@ public enum NepGramSnowPickers {
             session.handle(content)
             return true
         }
-        presenter.present(controller)
+        presenter.present(controller, animated: true)
     }
 
     private final class StickerPickSession {
@@ -132,14 +132,8 @@ public enum NepGramSnowPickers {
         }
 
         private func store(_ media: TelegramMediaFile) {
-            // The sticker's own bytes first (a webp/png sticker or an mp4 GIF), then its uploaded
-            // thumbnail, which exists even for Lottie (.tgs) stickers the decoder can't read.
-            var resources: [MediaResource] = [media.resource]
-            if let preview = media.previewRepresentations.first {
-                resources.append(preview.resource)
-            }
             let context = self.context
-            let _ = (decodeResource(resources, index: 0, media: media, context: context)
+            let _ = (decodeResource(index: 0, media: media, context: context)
             |> deliverOnMainQueue).start(next: { [weak self] image in
                 guard let self else {
                     return
@@ -169,7 +163,13 @@ public enum NepGramSnowPickers {
     // MARK: - Decoding helpers
 
     /// Fetches and decodes one resource, falling through to the next one when it holds nothing readable.
-    private static func decodeResource(_ resources: [MediaResource], index: Int, media: TelegramMediaFile, context: AccountContext) -> Signal<UIImage?, NoError> {
+    private static func decodeResource(index: Int, media: TelegramMediaFile, context: AccountContext) -> Signal<UIImage?, NoError> {
+        // The sticker's own bytes first (a webp/png sticker or an mp4 GIF), then its uploaded
+        // thumbnail, which exists even for Lottie (.tgs) stickers the decoder can't read.
+        var resources = [media.resource]
+        if let preview = media.previewRepresentations.first {
+            resources.append(preview.resource)
+        }
         guard index < resources.count else {
             return .single(nil)
         }
@@ -192,11 +192,11 @@ public enum NepGramSnowPickers {
         |> afterCompleted {
             fetch.dispose()
         }
-        |> mapToSignal { image -> Signal<UIImage?, NoError> in
+        |> mapToSignal { (image: UIImage?) -> Signal<UIImage?, NoError> in
             if let image {
                 return .single(image)
             }
-            return decodeResource(resources, index: index + 1, media: media, context: context)
+            return decodeResource(index: index + 1, media: media, context: context)
         }
     }
 
