@@ -51,6 +51,15 @@ public final class NepGramSnowOverlay {
         return UserDefaults.standard.string(forKey: "nepgram.snowEmoji") ?? "❄️"
     }
 
+    /// How fast the particles spin: 0 = no rotation, 1 = the default tumble, 3 = fast.
+    public static var rotation: Double {
+        let value = UserDefaults.standard.double(forKey: "nepgram.snowRotation")
+        if UserDefaults.standard.object(forKey: "nepgram.snowRotation") == nil {
+            return 1.0
+        }
+        return min(max(value, 0.0), 3.0)
+    }
+
     /// The user-picked falling photo, if any.
     public static var photo: UIImage? {
         guard let data = UserDefaults.standard.data(forKey: "nepgram.snowPhoto") else {
@@ -212,24 +221,30 @@ private final class SnowContainerView: UIView {
         }
 
         let speed = NepGramSnowOverlay.speed
+        let rotation = NepGramSnowOverlay.rotation
         let cell = CAEmitterCell()
         cell.name = "nepgram.snow.flake"
         cell.contents = SnowContainerView.particleImage()
         // Slow, smooth fall: gentle base velocity scaled by the user's slider, light gravity so the
         // flake drifts rather than plummets.
         cell.birthRate = Float(3.5 * speed)
-        cell.lifetime = Float(Double(bounds.height) / (28.0 * speed) + 12.0)
+        // Live just long enough to cross the screen (plus a small margin): long-lived particles keep
+        // accumulating horizontal sway and end up in the right corner of the screen.
+        let fallSpeed = max(28.0 * speed, 1.0)
+        cell.lifetime = Float((Double(bounds.height) + 64.0) / fallSpeed)
         cell.velocity = CGFloat(30.0 * speed)
-        cell.velocityRange = 12.0
+        cell.velocityRange = 8.0
         cell.yAcceleration = CGFloat(8.0 * speed)
         cell.xAcceleration = 0.0
-        // A little sideways sway for natural motion.
+        // A little sideways sway for natural motion — symmetric around straight down, so nothing
+        // drifts to one side.
         cell.emissionLongitude = .pi / 2.0
-        cell.emissionRange = .pi / 8.0
-        // Rotate photos/emoji gently so a picked image "tumbles"; flakes barely spin.
+        cell.emissionRange = .pi / 14.0
+        // Rotate photos/emoji gently so a picked image "tumbles"; flakes barely spin. The user's
+        // rotation slider (0…3) scales the whole thing.
         let rotating = NepGramSnowOverlay.shape != .flake
-        cell.spin = rotating ? 0.9 : 0.15
-        cell.spinRange = rotating ? 1.8 : 0.5
+        cell.spin = (rotating ? 0.9 : 0.15) * CGFloat(rotation)
+        cell.spinRange = (rotating ? 1.8 : 0.5) * CGFloat(rotation)
         cell.scale = rotating ? 0.22 : 0.28
         cell.scaleRange = 0.12
         cell.alphaSpeed = -0.012
@@ -237,8 +252,17 @@ private final class SnowContainerView: UIView {
 
         self.emitter.emitterCells = [cell]
         self.emitter.frame = CGRect(origin: .zero, size: bounds.size)
-        self.emitter.emitterPosition = CGPoint(x: bounds.midX, y: -24.0)
-        self.emitter.emitterSize = CGSize(width: bounds.width * 1.4, height: 1.0)
+        // Centre the emitter on the *visible* part of the container inside its window, so the fall
+        // column always lands in the middle of the screen no matter how the host view is offset.
+        var emitterX = bounds.midX
+        if let window = self.window {
+            let frameInWindow = self.convert(self.bounds, to: window)
+            let visible = frameInWindow.intersection(window.bounds)
+            let reference = visible.isNull || visible.width < 1.0 ? window.bounds : visible
+            emitterX = reference.midX - frameInWindow.origin.x
+        }
+        self.emitter.emitterPosition = CGPoint(x: emitterX, y: -24.0)
+        self.emitter.emitterSize = CGSize(width: bounds.width, height: 1.0)
     }
 
     /// Renders whatever should fall this time: a snowflake, an emoji, or the picked photo.

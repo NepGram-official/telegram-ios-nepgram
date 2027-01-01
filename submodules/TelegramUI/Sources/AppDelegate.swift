@@ -1075,9 +1075,12 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         telegramUIDeclareEncodables()
         initializeAccountManagement()
 
-        // NepGram: seed the public MTProto proxy pool and turn on a live relay before login, so the app connects
-        // through a proxy from the very first screen. Safe no-op when nothing answers (the app stays direct).
-        NepGramProxyBootstrap.bootstrap(accountManager: accountManager)
+        // NepGram: the public MTProto proxy pool is gone (user request). At launch we only STRIP the
+        // proxies it seeded earlier from the settings — no probing, no proxy activation. The old
+        // bootstrap's launch-time settings chain is the SIGBUS stack-guard crash on this toolchain
+        // (black screen then instant exit, builds 3773/3787: ~7k-deep SwiftSignalKit↔Postbox
+        // recursion on a GCD worker), so nothing proxy-related is started at launch anymore.
+        NepGramProxyBootstrap.removeSeededProxies(accountManager: accountManager)
 
         if isUITest,
            let deleteIdx = CommandLine.arguments.firstIndex(of: "--delete-test-account"),

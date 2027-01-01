@@ -68,6 +68,22 @@ public enum NepGramProxyBootstrap {
         }
     }
 
+    /// Removes every proxy this bootstrap ever seeded into the settings (the user asked for no added proxies)
+    /// and switches the proxy off when the active one was one of them. Proxies the user added by hand
+    /// (host not in the pool) are kept. Cheap, synchronous-ish write: no probing, no big-stack thread needed.
+    public static func removeSeededProxies(accountManager: AccountManager<TelegramAccountManagerTypes>) {
+        let seeded = Set(pool.map { $0.0 })
+        let _ = updateProxySettingsInteractively(accountManager: accountManager, { current in
+            var current = current
+            current.servers.removeAll { seeded.contains($0.host) }
+            if let active = current.activeServer, seeded.contains(active.host) {
+                current.activeServer = nil
+                current.enabled = false
+            }
+            return current
+        }).start()
+    }
+
     /// Finds the first server that answers a TCP connect within the timeout, then calls back with it (or nil).
     private static func probeFirst(in servers: [ProxyServerSettings], completion: @escaping (ProxyServerSettings?) -> Void) {
         let group = DispatchGroup()
